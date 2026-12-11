@@ -1,0 +1,965 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101013">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>陀螺對戰計分表</title>
+<script src="config.js"></script>
+<style>
+  :root {
+    --bg: #0b0b0d; --bar: #101013; --panel: #141418; --line: #26262c;
+    --text: #f2f2f2; --muted: #8b8b95; --red: #ff3a2f; --lime: #a8e63a; --amber: #ffb020; --gold: #ffd54a;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: system-ui, -apple-system, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+    display: flex; flex-direction: column; overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none;
+  }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; touch-action: manipulation; }
+  input { font: inherit; -webkit-user-select: text; user-select: text; }
+  [hidden] { display: none !important; }
+
+  /* ---------- top bar ---------- */
+  .topbar {
+    display: flex; align-items: center; gap: 6px;
+    padding: calc(env(safe-area-inset-top) + 6px) 8px 6px;
+    background: var(--bar); border-bottom: 1px solid var(--line);
+  }
+  .board-btn {
+    flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; text-align: left;
+    font-weight: 700; font-size: 17px; padding: 8px; border-radius: 10px;
+  }
+  .board-btn span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .board-btn small { color: var(--muted); font-size: 12px; }
+  .board-btn:active, .icon-btn:active { background: #ffffff10; }
+  .sync { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .sync i { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .sync[data-s="online"] i { background: var(--lime); box-shadow: 0 0 6px var(--lime); }
+  .sync[data-s="pending"] i, .sync[data-s="connecting"] i { background: var(--amber); }
+  .sync[data-s="offline"] i, .sync[data-s="error"] i { background: var(--red); }
+  .icon-btn { width: 42px; height: 42px; border-radius: 10px; font-size: 20px; flex: none; }
+
+  /* ---------- time-travel banner ---------- */
+  .banner {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px;
+    background: #2a1f05; border-bottom: 1px solid #5a4210; color: var(--amber); font-size: 14px;
+  }
+  .banner span { flex: 1; min-width: 160px; }
+  .banner button { padding: 6px 12px; border-radius: 8px; border: 1px solid #5a4210; font-size: 13px; }
+  .banner .primary { background: var(--amber); color: #1a1200; border-color: var(--amber); font-weight: 700; }
+
+  /* ---------- board ---------- */
+  .board { flex: 1; overflow: auto; display: flex; padding: 12px 6px 24px; -webkit-overflow-scrolling: touch; }
+  .board.travel .tally { pointer-events: none; }
+  .col { flex: 1 0 56px; max-width: 160px; display: flex; flex-direction: column; min-height: 100%; }
+  .name {
+    position: relative; font-size: 20px; font-weight: 800; padding: 4px 8px; letter-spacing: .5px; text-align: center;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 0 8px #ffffff40;
+  }
+  .col + .col .name::before, .add-col::before {
+    content: ""; position: absolute; left: 0; top: 2px; bottom: 2px; width: 6px; border-radius: 3px;
+    background: var(--lime); box-shadow: 0 0 8px #a8e63a99;
+  }
+  .total { text-align: center; color: var(--muted); font-size: 12px; height: 26px; }
+  .total b { font-size: 20px; color: var(--text); font-variant-numeric: tabular-nums; }
+  .total .crown { color: var(--gold); margin-left: 2px; }
+  .tally {
+    flex: 1; display: flex; flex-direction: column; align-items: center; min-height: 220px;
+    padding: 4px 0 16px; border-radius: 12px; outline-offset: -2px;
+    font-size: clamp(30px, 9vw, 40px); line-height: 1.08; font-weight: 900; color: var(--red);
+    font-family: "Kaiti TC", "BiauKai", "DFKai-SB", "STKaiti", "Noto Serif TC", serif;
+    text-shadow: 0 2px 0 #7a0d08, 0 0 12px #ff3a2f66;
+  }
+  .tally:active { background: #ffffff0a; }
+  .tally .neg { font-size: 22px; color: var(--muted); text-shadow: none; font-family: inherit; }
+  .tally .hint { font-size: 12px; color: #55555e; font-weight: 400; text-shadow: none; font-family: system-ui, sans-serif; margin-top: 6px; }
+  .minus {
+    margin: 6px auto 0; padding: 6px 10px; border-radius: 999px; border: 1px solid var(--line);
+    color: var(--muted); font-size: 14px;
+  }
+  .minus:active { background: #ffffff10; }
+  .add-col { position: relative; flex: 0 0 60px; align-self: flex-start; height: 50px; display: flex; flex-direction: column; align-items: center; padding-top: 2px; }
+  .add-col button {
+    width: 44px; height: 44px; border-radius: 50%; border: 2px dashed #3a3a42; color: var(--muted); font-size: 24px; margin-left: 8px;
+  }
+  .empty { margin: auto; text-align: center; color: var(--muted); padding: 24px; }
+  .empty button {
+    display: block; margin: 16px auto 0; padding: 14px 24px; border-radius: 14px;
+    background: var(--lime); color: #142000; font-weight: 800; font-size: 17px;
+  }
+
+  /* ---------- bottom bar ---------- */
+  .bottombar {
+    display: flex; align-items: center; gap: 6px;
+    padding: 8px 8px calc(env(safe-area-inset-bottom) + 8px);
+    background: var(--bar); border-top: 1px solid var(--line);
+  }
+  .bb-btn { display: flex; flex-direction: column; align-items: center; min-width: 52px; padding: 4px 6px; border-radius: 10px; font-size: 20px; line-height: 1.1; }
+  .bb-btn small { font-size: 11px; color: var(--muted); }
+  .bb-btn:active { background: #ffffff10; }
+  .bb-btn:disabled { opacity: .35; }
+  .steps { flex: 1; display: flex; justify-content: center; gap: 6px; }
+  .steps button { min-width: 44px; padding: 9px 8px; border-radius: 10px; border: 1px solid var(--line); font-weight: 800; color: var(--muted); }
+  .steps button[aria-checked="true"] { background: var(--red); border-color: var(--red); color: #fff; }
+
+  /* ---------- side panels ---------- */
+  .scrim { position: fixed; inset: 0; background: #0009; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 9; }
+  .scrim.show { opacity: 1; pointer-events: auto; }
+  .panel {
+    position: fixed; top: 0; bottom: 0; width: min(430px, 92vw); z-index: 10;
+    background: var(--panel); display: flex; flex-direction: column; transition: transform .22s ease;
+    padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom);
+  }
+  .panel.right { right: 0; border-left: 1px solid var(--line); transform: translateX(105%); }
+  .panel.left { left: 0; border-right: 1px solid var(--line); transform: translateX(-105%); }
+  .panel.open { transform: none; }
+  .panel header { display: flex; align-items: center; padding: 8px 8px 8px 16px; border-bottom: 1px solid var(--line); }
+  .panel header h2 { flex: 1; margin: 0; font-size: 17px; }
+  .panel .body { flex: 1; overflow: auto; }
+
+  .travel { padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  .travel-row { display: flex; align-items: center; gap: 8px; }
+  .travel-row input { flex: 1; accent-color: var(--amber); }
+  .travel-row button { width: 36px; height: 36px; border-radius: 8px; border: 1px solid var(--line); }
+  .travel p { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
+  .travel-actions { display: flex; gap: 8px; margin-top: 10px; }
+  .btn.warn { background: var(--amber); color: #1a1200; border-color: var(--amber); font-weight: 800; }
+
+  .hist { list-style: none; margin: 0; padding: 0; }
+  .hist li { display: grid; grid-template-columns: 44px 1fr auto; gap: 2px 8px; align-items: center; padding: 10px 12px 10px 16px; border-bottom: 1px solid #1d1d22; cursor: pointer; }
+  .hist li.cur { background: #2a1f05; }
+  .hist li.future { opacity: .4; }
+  .hist .step { color: var(--muted); font-size: 12px; grid-row: span 2; font-variant-numeric: tabular-nums; }
+  .hist .what b { font-weight: 700; }
+  .hist .what em { font-style: normal; font-weight: 800; color: var(--red); margin-left: 4px; }
+  .hist .what em.neg { color: #6ab0ff; }
+  .hist .meta { grid-column: 2; font-size: 12px; color: var(--muted); }
+  .hist li.undone .what { text-decoration: line-through; color: var(--muted); }
+  .hist li.undone .what em { color: var(--muted); }
+  .hist li button { grid-row: 1 / span 2; grid-column: 3; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+  .muted-note { color: var(--muted); font-size: 13px; padding: 16px; }
+
+  .boards { list-style: none; margin: 0; padding: 0; }
+  .boards li { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid #1d1d22; cursor: pointer; }
+  .boards li.cur { background: #1c2410; }
+  .boards li div { flex: 1; min-width: 0; }
+  .boards li b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .boards li small { color: var(--muted); }
+  .panel-actions { display: flex; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); }
+
+  .btn { padding: 10px 14px; border-radius: 10px; border: 1px solid var(--line); font-size: 14px; }
+  .btn.primary { background: var(--lime); color: #142000; border-color: var(--lime); font-weight: 800; }
+  .btn.danger { color: #ff8a80; border-color: #5a2320; }
+  .btn:active { filter: brightness(1.2); }
+
+  /* ---------- dialog ---------- */
+  dialog {
+    width: min(440px, 92vw); max-height: 86vh; overflow: auto; padding: 0; border-radius: 16px;
+    border: 1px solid var(--line); background: #17171c; color: var(--text);
+  }
+  dialog::backdrop { background: #000a; }
+  dialog form { padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+  dialog h3 { margin: 0; font-size: 18px; }
+  dialog label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
+  dialog input[type=text], dialog input[type=url] {
+    padding: 11px 12px; border-radius: 10px; border: 1px solid #33333b; background: #0e0e12; color: var(--text); font-size: 16px;
+  }
+  dialog .row { display: flex; flex-wrap: wrap; gap: 8px; }
+  dialog .row.end { justify-content: flex-end; }
+  dialog .note { font-size: 12px; color: var(--muted); line-height: 1.6; margin: 0; }
+  dialog hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; width: 100%; }
+  dialog code { background: #0e0e12; padding: 1px 5px; border-radius: 4px; word-break: break-all; }
+
+  /* ---------- feedback ---------- */
+  .toast {
+    position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 76px); transform: translate(-50%, 20px);
+    display: flex; align-items: center; gap: 12px; max-width: 92vw;
+    background: #24242b; border: 1px solid #34343c; border-radius: 12px; padding: 10px 10px 10px 16px;
+    box-shadow: 0 8px 24px #0008; opacity: 0; pointer-events: none; transition: .18s; z-index: 20; font-size: 14px;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+  .toast button { color: var(--amber); font-weight: 700; padding: 4px 8px; }
+  .pop {
+    position: fixed; z-index: 15; pointer-events: none; font-weight: 900; font-size: 30px; color: var(--red);
+    text-shadow: 0 0 12px #ff3a2faa; animation: pop .7s ease-out forwards;
+  }
+  .pop.neg { color: #6ab0ff; text-shadow: 0 0 12px #6ab0ffaa; }
+  @keyframes pop { from { opacity: 1; transform: translate(-50%, 0) scale(1); } to { opacity: 0; transform: translate(-50%, -60px) scale(1.4); } }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <button id="boardBtn" class="board-btn" data-act="open-boards" title="切換 / 新增對戰表">
+    <span id="boardName">載入中…</span><small>▾</small>
+  </button>
+  <span id="sync" class="sync" data-s="connecting"><i></i><b>連線中</b></span>
+  <button class="icon-btn" data-act="open-settings" aria-label="設定">⚙︎</button>
+</header>
+
+<div id="travelBanner" class="banner" hidden>
+  <span id="travelText"></span>
+  <button data-act="travel-now">回到現在</button>
+  <button class="primary" data-act="travel-restore">還原到這一步</button>
+</div>
+
+<main id="board" class="board"></main>
+
+<footer class="bottombar">
+  <button class="bb-btn" id="undoBtn" data-act="undo"><span>↶</span><small>撤銷</small></button>
+  <button class="bb-btn" id="redoBtn" data-act="redo"><span>↷</span><small>重做</small></button>
+  <div class="steps" role="radiogroup" aria-label="每次點擊加幾分">
+    <button role="radio" data-act="step" data-step="1">+1</button>
+    <button role="radio" data-act="step" data-step="2">+2</button>
+    <button role="radio" data-act="step" data-step="3">+3</button>
+  </div>
+  <button class="bb-btn" data-act="open-history"><span>⏱</span><small>回溯</small></button>
+</footer>
+
+<div id="scrim" class="scrim" data-act="close-panels"></div>
+
+<aside id="historyPanel" class="panel right" aria-label="歷史紀錄與回溯">
+  <header><h2>歷史紀錄 / 回溯</h2><button class="icon-btn" data-act="close-panels" aria-label="關閉">✕</button></header>
+  <div class="travel">
+    <div class="travel-row">
+      <button data-act="travel-prev" aria-label="上一步">◀</button>
+      <input id="travelSlider" type="range" min="0" max="0" value="0" aria-label="回溯到第幾步">
+      <button data-act="travel-next" aria-label="下一步">▶</button>
+    </div>
+    <p id="travelLabel"></p>
+    <div class="travel-actions" id="travelActions" hidden>
+      <button class="btn" data-act="travel-now">回到現在</button>
+      <button class="btn warn" data-act="travel-restore">還原到這一步</button>
+    </div>
+  </div>
+  <div class="body"><ul id="histList" class="hist"></ul></div>
+</aside>
+
+<aside id="boardsPanel" class="panel left" aria-label="對戰表">
+  <header><h2>對戰表</h2><button class="icon-btn" data-act="close-panels" aria-label="關閉">✕</button></header>
+  <div class="body"><ul id="boardList" class="boards"></ul></div>
+  <div class="panel-actions">
+    <button class="btn primary" data-act="new-board">＋ 新增對戰表</button>
+    <button class="btn" data-act="rename-board">改名</button>
+    <button class="btn danger" data-act="delete-board">刪除</button>
+  </div>
+</aside>
+
+<dialog id="dlg"></dialog>
+<div id="toast" class="toast" role="status"><span></span><button hidden></button></div>
+
+<script>
+"use strict";
+/* =====================================================================
+ * 小工具
+ * ===================================================================== */
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem("bb:" + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("bb:" + k, JSON.stringify(v)); } catch {} },
+};
+const split = (p) => String(p ?? "").split("/").filter(Boolean);
+const clone = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const genId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const fmtD = (d) => (d > 0 ? "+" + d : String(d));
+const pad = (n) => String(n).padStart(2, "0");
+function fmtTime(t, withSec = true) {
+  if (!t) return "";
+  const d = new Date(t);
+  return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}` + (withSec ? `:${pad(d.getSeconds())}` : "");
+}
+function getAt(o, segs) { return segs.reduce((a, k) => (a == null ? undefined : a[k]), o); }
+function setAt(root, segs, val) {
+  if (!segs.length) return val && typeof val === "object" ? clone(val) : {};
+  if (typeof root !== "object" || root === null) root = {};
+  let o = root;
+  for (let i = 0; i < segs.length - 1; i++) {
+    const k = segs[i];
+    if (typeof o[k] !== "object" || o[k] === null) o[k] = {};
+    o = o[k];
+  }
+  const k = segs[segs.length - 1];
+  if (val == null) delete o[k]; else o[k] = clone(val);
+  return root;
+}
+
+/* =====================================================================
+ * 資料層
+ *   LocalStore  ：只存在這台裝置（localStorage，同一台裝置多分頁會同步）
+ *   RemoteStore ：Firebase Realtime Database（REST + 即時串流），多人同時編輯
+ * 兩者介面相同：root / watch(path) / unwatch(path) / isLoaded(path) / patch(path, {子路徑: 值})
+ * ===================================================================== */
+class LocalStore {
+  constructor() {
+    this.mode = "local";
+    this.root = LS.get("localdb", {});
+    this.onchange = () => {};
+    window.addEventListener("storage", (e) => {
+      if (e.key === "bb:localdb") { this.root = LS.get("localdb", {}); this.onchange(); }
+    });
+  }
+  get status() { return { state: "local", pending: 0 }; }
+  watch() { queueMicrotask(() => this.onchange()); }
+  unwatch() {}
+  isLoaded() { return true; }
+  patch(path, obj) {
+    for (const [k, v] of Object.entries(obj)) this.root = setAt(this.root, [...split(path), ...split(k)], v);
+    LS.set("localdb", this.root);
+    this.onchange();
+  }
+}
+
+class RemoteStore {
+  constructor(url) {
+    this.mode = "remote";
+    this.url = url.replace(/\/+$/, "");
+    this.root = LS.get("cache:" + this.url, {});        // 上次看到的資料，離線時也能先顯示
+    this.queue = LS.get("queue:" + this.url, []);       // 還沒送出的寫入，重新整理也不會遺失
+    this.sources = new Map();
+    this.wanted = new Set();
+    this.loaded = new Set();
+    this.onchange = () => {};
+    this.state = "connecting";
+    this.error = "";
+    this.reapply();
+    window.addEventListener("online", () => this.flush());
+    this.flush();
+  }
+  get status() { return { state: this.state, pending: this.queue.length, error: this.error }; }
+  endpoint(path) {
+    const p = split(path).map(encodeURIComponent).join("/");
+    return `${this.url}/${p}.json`;
+  }
+  watch(path) {
+    this.wanted.add(path);
+    if (this.sources.has(path)) return;
+    const es = new EventSource(this.endpoint(path));
+    const base = split(path);
+    const handle = (kind) => (e) => {
+      let msg;
+      try { msg = JSON.parse(e.data); } catch { return; }
+      if (!msg) return;
+      const segs = [...base, ...split(msg.path)];
+      if (kind === "put") this.root = setAt(this.root, segs, msg.data);
+      else for (const [k, v] of Object.entries(msg.data || {})) this.root = setAt(this.root, [...segs, ...split(k)], v);
+      this.loaded.add(path);
+      if (this.state !== "error") this.state = "online";
+      this.reapply();
+      this.saveCache();
+      this.onchange();
+    };
+    es.addEventListener("put", handle("put"));
+    es.addEventListener("patch", handle("patch"));
+    es.addEventListener("cancel", () => { this.state = "error"; this.error = "讀取被拒絕，請檢查資料庫規則"; this.onchange(); });
+    es.onerror = () => {
+      if (this.state !== "error") this.state = "offline";
+      this.onchange();
+      if (es.readyState === EventSource.CLOSED) {      // 無法自動重連時，自己重開
+        this.sources.delete(path);
+        setTimeout(() => { if (this.wanted.has(path)) this.watch(path); }, 4000);
+      }
+    };
+    this.sources.set(path, es);
+  }
+  unwatch(path) {
+    this.wanted.delete(path);
+    this.loaded.delete(path);
+    const es = this.sources.get(path);
+    if (es) { es.close(); this.sources.delete(path); }
+  }
+  resync() { for (const p of [...this.wanted]) { this.unwatch(p); this.watch(p); } }
+  isLoaded(path) { return this.loaded.has(path); }
+  applyLocal(w) {
+    for (const [k, v] of Object.entries(w.body)) this.root = setAt(this.root, [...split(w.path), ...split(k)], v);
+  }
+  reapply() { for (const w of this.queue) this.applyLocal(w); }
+  saveCache() {
+    clearTimeout(this._saveT);
+    this._saveT = setTimeout(() => LS.set("cache:" + this.url, this.root), 300);
+  }
+  patch(path, obj) {
+    const w = { path, body: obj };
+    this.queue.push(w);
+    LS.set("queue:" + this.url, this.queue);
+    this.applyLocal(w);           // 先畫在畫面上（不用等網路）
+    this.saveCache();
+    this.onchange();
+    this.flush();
+  }
+  async flush() {
+    if (this.flushing) return;
+    this.flushing = true;
+    let delay = 1000;
+    while (this.queue.length) {
+      const w = this.queue[0];
+      try {
+        const r = await fetch(this.endpoint(w.path), { method: "PATCH", body: JSON.stringify(w.body) });
+        if (r.ok) {
+          this.queue.shift();
+          delay = 1000;
+          if (this.state === "offline") this.state = "online";
+        } else if (r.status >= 400 && r.status < 500) {
+          this.queue.shift();
+          this.state = "error";
+          this.error = `寫入被拒絕（${r.status}），請檢查資料庫網址與規則`;
+          toast(this.error);
+          this.resync();
+        } else {
+          throw new Error("HTTP " + r.status);
+        }
+        LS.set("queue:" + this.url, this.queue);
+        this.onchange();
+      } catch (err) {
+        if (this.state !== "error") this.state = "offline";
+        this.onchange();
+        await sleep(delay);
+        delay = Math.min(delay * 2, 15000);
+      }
+    }
+    this.flushing = false;
+    this.onchange();
+  }
+}
+
+/* =====================================================================
+ * 狀態
+ * ===================================================================== */
+function resolveDbUrl() {
+  const q = new URLSearchParams(location.search);
+  if (q.has("db")) {
+    LS.set("dbUrl", (q.get("db") || "").trim());
+    q.delete("db");
+    const qs = q.toString();
+    history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash);
+  }
+  return (LS.get("dbUrl", "") || (window.SCOREBOARD_CONFIG && window.SCOREBOARD_CONFIG.databaseURL) || "").trim();
+}
+const DB_URL = resolveDbUrl();
+const S = {
+  store: DB_URL ? new RemoteStore(DB_URL) : new LocalStore(),
+  boardId: null,
+  step: LS.get("step", 1),
+  travel: null,              // null = 現在；數字 = 回溯檢視「前 N 步」
+  redo: [],
+  me: LS.get("me", ""),
+  panel: null,
+};
+const lastBoardKey = "lastBoard:" + (DB_URL || "local");
+
+const boardPath = () => `boards/${S.boardId}`;
+const board = () => getAt(S.store.root, ["boards", S.boardId]) || {};
+const boardIndex = () => getAt(S.store.root, ["boardIndex"]) || {};
+function playersOf(b, includeArchived = false) {
+  return Object.entries(b.players || {})
+    .map(([id, p]) => ({ id, ...p }))
+    .filter((p) => includeArchived || !p.archived)
+    .sort((a, c) => (a.order ?? 0) - (c.order ?? 0) || (a.created ?? 0) - (c.created ?? 0));
+}
+function eventsOf(b) {
+  return Object.entries(b.events || {})
+    .map(([id, e]) => ({ id, ...e }))
+    .filter((e) => e && e.p)
+    .sort((a, c) => (a.t || 0) - (c.t || 0) || (a.id < c.id ? -1 : a.id > c.id ? 1 : 0));
+}
+const activeOf = (evs) => evs.filter((e) => !e.u);
+function scoresOf(evs) {
+  const s = {};
+  for (const e of evs) s[e.p] = (s[e.p] || 0) + (Number(e.d) || 0);
+  return s;
+}
+function pname(b, pid) { return (b.players && b.players[pid] && b.players[pid].name) || "（已刪除玩家）"; }
+
+/* =====================================================================
+ * 對戰表（board）切換 / 新增
+ * ===================================================================== */
+function defaultBoardName() {
+  const d = new Date();
+  return `${d.getMonth() + 1}/${d.getDate()} 對戰`;
+}
+function switchBoard(id) {
+  if (S.boardId === id) return;
+  if (S.boardId) S.store.unwatch(boardPath());
+  S.boardId = id;
+  S.travel = null;
+  S.redo = [];
+  if (id) {
+    S.store.watch(boardPath());
+    LS.set(lastBoardKey, id);
+    history.replaceState(null, "", location.pathname + location.search + "#b=" + id);
+  }
+  render();
+}
+function createBoard(name) {
+  const id = genId(), now = Date.now();
+  S.store.patch("", {
+    [`boardIndex/${id}`]: { name, created: now },
+    [`boards/${id}/meta`]: { name, created: now },
+  });
+  switchBoard(id);
+  return id;
+}
+function ensureBoard() {
+  const idx = boardIndex();
+  if (!S.store.isLoaded("boardIndex")) return;
+  if (S.boardId && !idx[S.boardId] && S.store.isLoaded(boardPath()) && !board().meta) {
+    S.store.unwatch(boardPath());     // 這張表已經被刪掉了
+    S.boardId = null;
+  }
+  if (S.boardId) return;
+  const ids = Object.keys(idx).sort((a, c) => (idx[c].created || 0) - (idx[a].created || 0));
+  if (ids.length) switchBoard(ids[0]);
+  else createBoard(defaultBoardName());
+}
+function hashBoard() {
+  const m = location.hash.match(/b=([\w-]+)/);
+  return m ? m[1] : null;
+}
+
+/* =====================================================================
+ * 操作
+ * ===================================================================== */
+function addScore(pid, d, el) {
+  if (S.travel != null || !S.boardId) return;
+  const id = genId();
+  S.store.patch(boardPath(), { [`events/${id}`]: { p: pid, d, t: Date.now(), by: S.me || "匿名" } });
+  S.redo = [];
+  if (navigator.vibrate) navigator.vibrate(12);
+  popAt(el, fmtD(d), d < 0);
+  toast(`${pname(board(), pid)} ${fmtD(d)}`, "撤銷", () => setUndone(id, true));
+}
+function setUndone(id, on) {
+  S.store.patch(boardPath(), { [`events/${id}/u`]: on ? Date.now() : null });
+}
+function undo() {
+  const last = activeOf(eventsOf(board())).at(-1);
+  if (!last) return toast("沒有可以撤銷的紀錄");
+  setUndone(last.id, true);
+  S.redo.push(last.id);
+  toast(`已撤銷：${pname(board(), last.p)} ${fmtD(last.d)}`);
+}
+function redo() {
+  while (S.redo.length) {
+    const id = S.redo.pop();
+    const e = (board().events || {})[id];
+    if (e && e.u) {
+      setUndone(id, false);
+      return toast(`已重做：${pname(board(), e.p)} ${fmtD(e.d)}`);
+    }
+  }
+  toast("沒有可以重做的紀錄");
+}
+function restoreToStep(k) {
+  const later = activeOf(eventsOf(board())).slice(k);
+  S.travel = null;
+  if (!later.length) return render();
+  const now = Date.now(), up = {}, back = {};
+  for (const e of later) { up[`events/${e.id}/u`] = now; back[`events/${e.id}/u`] = null; }
+  S.store.patch(boardPath(), up);
+  toast(`已還原到第 ${k} 步（撤銷了 ${later.length} 筆）`, "復原", () => S.store.patch(boardPath(), back));
+}
+function setTravel(k) {
+  const n = activeOf(eventsOf(board())).length;
+  k = Math.max(0, Math.min(n, k));
+  S.travel = k >= n ? null : k;
+  render();
+}
+
+async function addPlayer() {
+  const name = await promptText("新增玩家", "", "名字，例如：ZP、小白");
+  if (!name) return;
+  const id = genId(), now = Date.now();
+  S.store.patch(boardPath(), { [`players/${id}`]: { name, order: now, created: now } });
+}
+function playerDialog(pid) {
+  const b = board();
+  const p = (b.players || {})[pid];
+  if (!p) return;
+  const total = scoresOf(activeOf(eventsOf(b)))[pid] || 0;
+  openDialog(`
+    <h3>玩家：${esc(p.name)}</h3>
+    <label>名字<input type="text" name="name" value="${esc(p.name)}" maxlength="20" autocomplete="off"></label>
+    <p class="note">目前 ${total} 分。隱藏玩家不會刪掉他的紀錄，之後可以在「設定」裡恢復。</p>
+    <div class="row">
+      <button class="btn" data-do="left">← 左移</button>
+      <button class="btn" data-do="right">右移 →</button>
+      <button class="btn danger" data-do="hide">隱藏玩家</button>
+    </div>
+    <hr>
+    <div class="row end">
+      <button class="btn" data-do="cancel">取消</button>
+      <button class="btn primary" data-do="submit">儲存</button>
+    </div>`,
+    (act, d) => {
+      if (act === "cancel") return d.close();
+      if (act === "submit") {
+        const name = d.querySelector("[name=name]").value.trim();
+        if (name && name !== p.name) S.store.patch(boardPath(), { [`players/${pid}/name`]: name });
+        return d.close();
+      }
+      if (act === "hide") {
+        S.store.patch(boardPath(), { [`players/${pid}/archived`]: true });
+        toast(`已隱藏 ${p.name}`, "復原", () => S.store.patch(boardPath(), { [`players/${pid}/archived`]: null }));
+        return d.close();
+      }
+      if (act === "left" || act === "right") {
+        const ps = playersOf(board());
+        const i = ps.findIndex((x) => x.id === pid);
+        const j = act === "left" ? i - 1 : i + 1;
+        if (j < 0 || j >= ps.length) return;
+        // 重新編排順序，避免兩人 order 相同時無法交換
+        const ids = ps.map((x) => x.id);
+        [ids[i], ids[j]] = [ids[j], ids[i]];
+        const up = {};
+        ids.forEach((id, n) => (up[`players/${id}/order`] = n + 1));
+        S.store.patch(boardPath(), up);
+      }
+    });
+}
+
+/* =====================================================================
+ * 畫面
+ * ===================================================================== */
+const PARTIAL = ["", "一", "丅", "下", "止"];
+function tallyHtml(n) {
+  if (n <= 0) return n < 0 ? `<span class="neg">${n}</span>` : `<span class="hint">點這裡加分</span>`;
+  const chars = Array(Math.floor(n / 5)).fill("正");
+  if (n % 5) chars.push(PARTIAL[n % 5]);
+  return chars.map((c, i) => `<span style="transform:rotate(${((i * 37) % 7) - 3}deg) translateX(${((i * 53) % 5) - 2}px)">${c}</span>`).join("");
+}
+
+function render() {
+  ensureBoard();
+  const b = board();
+  const idx = boardIndex();
+  const evs = eventsOf(b);
+  const act = activeOf(evs);
+  if (S.travel != null && S.travel >= act.length) S.travel = null;
+  const shown = S.travel != null ? act.slice(0, S.travel) : act;
+  const sc = scoresOf(shown);
+  const ps = playersOf(b);
+
+  const title = (idx[S.boardId] && idx[S.boardId].name) || (b.meta && b.meta.name) || (S.boardId ? "對戰表" : "載入中…");
+  $("#boardName").textContent = title;
+  document.title = `${title} · 陀螺對戰計分表`;
+
+  // 同步狀態
+  const st = S.store.status;
+  const syncEl = $("#sync");
+  let s = st.state, label;
+  if (s === "local") label = "本機模式";
+  else if (s === "error") label = "錯誤";
+  else if (s === "offline") label = st.pending ? `離線・待送 ${st.pending}` : "離線";
+  else if (s === "connecting") label = "連線中";
+  else if (st.pending) { s = "pending"; label = `同步中 ${st.pending}`; }
+  else label = "已同步";
+  syncEl.dataset.s = s;
+  syncEl.querySelector("b").textContent = label;
+  syncEl.title = st.error || (s === "local" ? "資料只存在這台裝置。到設定填入共用資料庫網址即可多人同時編輯。" : "多人共用資料庫");
+
+  // 回溯橫幅
+  const banner = $("#travelBanner");
+  banner.hidden = S.travel == null;
+  if (S.travel != null) {
+    const at = S.travel ? act[S.travel - 1] : null;
+    $("#travelText").textContent = `回溯檢視：第 ${S.travel} / ${act.length} 步` + (at ? `（${fmtTime(at.t)}）` : "（開始前）");
+  }
+
+  // 計分板
+  const boardEl = $("#board");
+  boardEl.classList.toggle("travel", S.travel != null);
+  if (!S.boardId) {
+    boardEl.innerHTML = `<div class="empty">載入中…</div>`;
+  } else if (!ps.length) {
+    boardEl.innerHTML = `<div class="empty">這張對戰表還沒有玩家<button data-act="add-player">＋ 新增玩家</button></div>`;
+  } else {
+    const best = Math.max(...ps.map((p) => sc[p.id] || 0));
+    boardEl.innerHTML = ps.map((p) => {
+      const n = sc[p.id] || 0;
+      return `<section class="col">
+        <button class="name" data-act="player" data-pid="${p.id}" title="改名 / 排序 / 隱藏">${esc(p.name)}</button>
+        <div class="total"><b>${n}</b>${best > 0 && n === best ? '<span class="crown">★</span>' : ""}</div>
+        <button class="tally" data-act="score" data-pid="${p.id}" aria-label="${esc(p.name)} 加 ${S.step} 分">${tallyHtml(n)}</button>
+        <button class="minus" data-act="minus" data-pid="${p.id}" aria-label="${esc(p.name)} 扣 1 分">−1</button>
+      </section>`;
+    }).join("") + `<div class="add-col"><button data-act="add-player" aria-label="新增玩家">＋</button></div>`;
+  }
+
+  // 底部按鈕
+  $("#undoBtn").disabled = !act.length || S.travel != null;
+  $("#redoBtn").disabled = !S.redo.length || S.travel != null;
+  document.querySelectorAll(".steps button").forEach((btn) => btn.setAttribute("aria-checked", String(+btn.dataset.step === S.step)));
+
+  if (S.panel === "history") renderHistory(b, evs, act);
+  if (S.panel === "boards") renderBoards(idx);
+}
+
+function renderHistory(b, evs, act) {
+  const n = act.length;
+  const slider = $("#travelSlider");
+  slider.max = n;
+  slider.value = S.travel ?? n;
+  $("#travelActions").hidden = S.travel == null;
+  $("#travelLabel").textContent = n
+    ? (S.travel == null ? `目前共 ${n} 步。拖曳滑桿可以回到任何一步查看當時的比分。` : `正在檢視第 ${S.travel} 步的比分（灰色是之後的紀錄）。`)
+    : "還沒有任何計分紀錄。";
+  const stepOf = new Map(act.map((e, i) => [e.id, i + 1]));
+  const list = evs.slice().reverse().slice(0, 600);
+  $("#histList").innerHTML = list.length ? list.map((e) => {
+    const step = stepOf.get(e.id);
+    const cls = [e.u ? "undone" : "", S.travel != null && step > S.travel ? "future" : "", S.travel != null && step === S.travel ? "cur" : ""].join(" ");
+    return `<li class="${cls}" data-act="jump" data-step="${step || ""}">
+      <span class="step">${step ? "#" + step : "—"}</span>
+      <span class="what"><b>${esc(pname(b, e.p))}</b><em class="${e.d < 0 ? "neg" : ""}">${fmtD(e.d)}</em></span>
+      <span class="meta">${fmtTime(e.t)}${e.by ? " · " + esc(e.by) : ""}${e.u ? " · 已撤銷" : ""}</span>
+      <button data-act="toggle" data-eid="${e.id}">${e.u ? "恢復" : "撤銷"}</button>
+    </li>`;
+  }).join("") : `<li class="muted-note" style="display:block">點玩家下面的紅色區域就會開始計分。</li>`;
+}
+
+function renderBoards(idx) {
+  const ids = Object.keys(idx).sort((a, c) => (idx[c].created || 0) - (idx[a].created || 0));
+  $("#boardList").innerHTML = ids.map((id) => `
+    <li class="${id === S.boardId ? "cur" : ""}" data-act="switch-board" data-bid="${id}">
+      <div><b>${esc(idx[id].name || "未命名")}</b><small>建立於 ${fmtTime(idx[id].created, false)}</small></div>
+      ${id === S.boardId ? "<small>目前</small>" : ""}
+    </li>`).join("") || `<li class="muted-note">還沒有對戰表</li>`;
+}
+
+/* =====================================================================
+ * 面板 / 對話框 / 提示
+ * ===================================================================== */
+function openPanel(name) {
+  S.panel = name;
+  $("#historyPanel").classList.toggle("open", name === "history");
+  $("#boardsPanel").classList.toggle("open", name === "boards");
+  $("#scrim").classList.toggle("show", !!name);
+  render();
+}
+
+function openDialog(html, onAction) {
+  const d = $("#dlg");
+  d.innerHTML = `<form>${html}</form>`;
+  const form = d.querySelector("form");
+  form.onsubmit = (e) => { e.preventDefault(); onAction("submit", d); };
+  d.onclick = (e) => {
+    if (e.target === d) return d.close();
+    const btn = e.target.closest("[data-do]");
+    if (btn) { e.preventDefault(); onAction(btn.dataset.do, d, btn); }
+  };
+  d.showModal();
+  const first = d.querySelector("input");
+  if (first) { first.focus(); first.select && first.select(); }
+}
+function promptText(title, value = "", placeholder = "") {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (v) => { if (!done) { done = true; resolve(v); } };
+    openDialog(`
+      <h3>${esc(title)}</h3>
+      <input type="text" name="v" value="${esc(value)}" placeholder="${esc(placeholder)}" maxlength="30" autocomplete="off">
+      <div class="row end">
+        <button class="btn" data-do="cancel">取消</button>
+        <button class="btn primary" data-do="submit">確定</button>
+      </div>`,
+      (act, d) => {
+        if (act === "submit") finish(d.querySelector("[name=v]").value.trim() || null);
+        else finish(null);
+        d.close();
+      });
+    $("#dlg").addEventListener("close", () => finish(null), { once: true });
+  });
+}
+
+let toastTimer;
+function toast(msg, actionLabel, action) {
+  const t = $("#toast");
+  t.querySelector("span").textContent = msg;
+  const btn = t.querySelector("button");
+  btn.hidden = !actionLabel;
+  btn.textContent = actionLabel || "";
+  btn.onclick = () => { action && action(); t.classList.remove("show"); };
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("show"), actionLabel ? 4000 : 2200);
+}
+function popAt(el, text, neg) {
+  if (!el) return;
+  const r = el.getBoundingClientRect();
+  const p = document.createElement("div");
+  p.className = "pop" + (neg ? " neg" : "");
+  p.textContent = text;
+  p.style.left = r.left + r.width / 2 + "px";
+  p.style.top = Math.min(r.top + 40, window.innerHeight - 140) + "px";
+  document.body.appendChild(p);
+  setTimeout(() => p.remove(), 750);
+}
+
+/* =====================================================================
+ * 設定 / 分享 / 匯出
+ * ===================================================================== */
+function shareLink() {
+  const u = new URL(location.href);
+  u.search = "";
+  if (DB_URL && DB_URL !== (window.SCOREBOARD_CONFIG && window.SCOREBOARD_CONFIG.databaseURL)) u.searchParams.set("db", DB_URL);
+  u.hash = "b=" + S.boardId;
+  return u.toString();
+}
+function download(name, text, type) {
+  const blob = new Blob([text], { type });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+function exportCsv() {
+  const b = board();
+  const evs = eventsOf(b);
+  const sc = scoresOf(activeOf(evs));
+  const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const rows = [["玩家", "總分"].map(q).join(",")];
+  for (const p of playersOf(b, true)) rows.push([p.name, sc[p.id] || 0].map(q).join(","));
+  rows.push("", ["時間", "玩家", "分數", "記錄者", "狀態"].map(q).join(","));
+  for (const e of evs) rows.push([new Date(e.t).toLocaleString(), pname(b, e.p), e.d, e.by || "", e.u ? "已撤銷" : ""].map(q).join(","));
+  const name = ((boardIndex()[S.boardId] || {}).name || "對戰表").replace(/[\\/:*?"<>|]/g, "_");
+  download(`${name}.csv`, "﻿" + rows.join("\r\n"), "text/csv");
+}
+function exportJson() {
+  const name = ((boardIndex()[S.boardId] || {}).name || "對戰表").replace(/[\\/:*?"<>|]/g, "_");
+  download(`${name}.json`, JSON.stringify({ id: S.boardId, ...board() }, null, 2), "application/json");
+}
+function settingsDialog() {
+  const hidden = playersOf(board(), true).filter((p) => p.archived);
+  const configUrl = (window.SCOREBOARD_CONFIG && window.SCOREBOARD_CONFIG.databaseURL) || "";
+  openDialog(`
+    <h3>設定</h3>
+    <label>你的暱稱（會顯示在歷史紀錄裡）
+      <input type="text" name="me" value="${esc(S.me)}" placeholder="例如：小明" maxlength="20" autocomplete="off">
+    </label>
+    <label>共用資料庫網址（Firebase Realtime Database）
+      <input type="url" name="db" value="${esc(LS.get("dbUrl", "") || "")}" placeholder="${esc(configUrl || "https://xxx-default-rtdb.firebasedatabase.app")}" autocomplete="off">
+    </label>
+    <p class="note">${DB_URL
+      ? `目前連到：<code>${esc(DB_URL)}</code>，所有打開同一個連結的人會即時看到彼此的修改。`
+      : `目前是<b>本機模式</b>：資料只存在這台裝置。填入共用資料庫網址後，大家就能同時編輯（設定方法見 README）。`}
+      ${configUrl ? "留空 = 使用 config.js 裡的預設資料庫。" : ""}</p>
+    <div class="row">
+      <button class="btn primary" data-do="share">複製分享連結</button>
+      <button class="btn" data-do="csv">匯出 CSV</button>
+      <button class="btn" data-do="json">匯出 JSON</button>
+    </div>
+    ${hidden.length ? `<hr><p class="note">隱藏的玩家（點一下恢復）：</p><div class="row">${hidden.map((p) => `<button class="btn" data-do="unhide" data-pid="${p.id}">${esc(p.name)}</button>`).join("")}</div>` : ""}
+    <hr>
+    <div class="row end">
+      <button class="btn" data-do="cancel">關閉</button>
+      <button class="btn primary" data-do="submit">儲存</button>
+    </div>`,
+    async (act, d, btn) => {
+      if (act === "cancel") return d.close();
+      if (act === "csv") return exportCsv();
+      if (act === "json") return exportJson();
+      if (act === "unhide") {
+        S.store.patch(boardPath(), { [`players/${btn.dataset.pid}/archived`]: null });
+        btn.remove();
+        return;
+      }
+      if (act === "share") {
+        const link = shareLink();
+        try { await navigator.clipboard.writeText(link); toast("已複製分享連結"); }
+        catch { prompt("複製這個連結傳給朋友：", link); }
+        return;
+      }
+      if (act === "submit") {
+        S.me = d.querySelector("[name=me]").value.trim();
+        LS.set("me", S.me);
+        const db = d.querySelector("[name=db]").value.trim();
+        d.close();
+        if (db !== (LS.get("dbUrl", "") || "")) {
+          if (db && !/^https:\/\/[^/]+/.test(db)) return toast("資料庫網址要以 https:// 開頭");
+          LS.set("dbUrl", db);
+          location.hash = "";
+          location.reload();
+        }
+      }
+    });
+}
+
+/* =====================================================================
+ * 事件
+ * ===================================================================== */
+document.addEventListener("click", async (e) => {
+  const el = e.target.closest("[data-act]");
+  if (!el || el.closest("dialog")) return;
+  const a = el.dataset.act;
+  switch (a) {
+    case "score": return addScore(el.dataset.pid, S.step, el);
+    case "minus": return addScore(el.dataset.pid, -1, el.parentElement.querySelector(".tally"));
+    case "player": return playerDialog(el.dataset.pid);
+    case "add-player": return addPlayer();
+    case "undo": return undo();
+    case "redo": return redo();
+    case "step": S.step = +el.dataset.step; LS.set("step", S.step); return render();
+    case "open-history": return openPanel("history");
+    case "open-boards": return openPanel("boards");
+    case "open-settings": return settingsDialog();
+    case "close-panels": return openPanel(null);
+    case "travel-now": S.travel = null; return render();
+    case "travel-restore": return restoreToStep(S.travel ?? 0);
+    case "travel-prev": return setTravel((S.travel ?? activeOf(eventsOf(board())).length) - 1);
+    case "travel-next": return setTravel((S.travel ?? Infinity) + 1);
+    case "toggle": {
+      e.stopPropagation();
+      const ev = (board().events || {})[el.dataset.eid];
+      if (ev) setUndone(el.dataset.eid, !ev.u);
+      return;
+    }
+    case "jump": if (el.dataset.step) setTravel(+el.dataset.step); return;
+    case "switch-board": switchBoard(el.dataset.bid); return openPanel(null);
+    case "new-board": {
+      const name = await promptText("新增對戰表", defaultBoardName());
+      if (name) { createBoard(name); openPanel(null); }
+      return;
+    }
+    case "rename-board": {
+      const cur = (boardIndex()[S.boardId] || {}).name || "";
+      const name = await promptText("對戰表改名", cur);
+      if (name && name !== cur) S.store.patch("", { [`boardIndex/${S.boardId}/name`]: name, [`boards/${S.boardId}/meta/name`]: name });
+      return;
+    }
+    case "delete-board": {
+      const cur = (boardIndex()[S.boardId] || {}).name || "這張對戰表";
+      if (!confirm(`確定要刪除「${cur}」嗎？所有人都會看不到這張表，而且無法復原。\n（建議先到設定匯出備份）`)) return;
+      const id = S.boardId;
+      S.store.unwatch(boardPath());
+      S.boardId = null;
+      S.store.patch("", { [`boardIndex/${id}`]: null, [`boards/${id}`]: null });
+      return render();
+    }
+  }
+});
+$("#travelSlider").addEventListener("input", (e) => setTravel(+e.target.value));
+window.addEventListener("hashchange", () => { const id = hashBoard(); if (id) switchBoard(id); });
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !e.target.closest("dialog")) return openPanel(null);
+  if (e.target.closest("input, dialog")) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); }
+});
+
+/* =====================================================================
+ * 啟動
+ * ===================================================================== */
+S.store.onchange = render;
+S.store.watch("boardIndex");
+const startId = hashBoard() || LS.get(lastBoardKey, null);
+if (startId) switchBoard(startId); else render();
+</script>
+</body>
+</html>

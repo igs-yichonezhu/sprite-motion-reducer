@@ -1,5 +1,7 @@
 # Sprite Motion Reducer
 
+> 另外收錄：[陀螺對戰計分表](beyblade-scoreboard/)（`beyblade-scoreboard/`）——多人即時同步的正字計分網頁，支援撤銷與回溯。
+
 ## Current HTML Tool
 
 - Open `index.html` directly, or use the GitHub Pages build.
