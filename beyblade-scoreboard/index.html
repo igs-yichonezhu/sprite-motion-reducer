@@ -55,7 +55,8 @@
   .banner .primary { background: var(--amber); color: #1a1200; border-color: var(--amber); font-weight: 700; }
 
   /* ---------- board ---------- */
-  .board { flex: 1; overflow: auto; display: flex; padding: 12px 6px 24px; -webkit-overflow-scrolling: touch; }
+  .main { flex: 1; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; }
+  .board { display: flex; overflow-x: auto; min-height: calc(100% - 58px); padding: 12px 6px 16px; }
   .board.travel .tally { pointer-events: none; }
   .col { flex: 1 0 56px; max-width: 160px; display: flex; flex-direction: column; min-height: 100%; }
   .name {
@@ -78,7 +79,7 @@
   }
   .tally:active { background: #ffffff0a; }
   .tally .neg { font-size: 22px; color: var(--muted); text-shadow: none; font-family: inherit; }
-  .tally .hint { font-size: 12px; color: #55555e; font-weight: 400; text-shadow: none; font-family: system-ui, sans-serif; margin-top: 6px; }
+  .tally .hint { font-size: 12px; line-height: 1.5; color: #55555e; font-weight: 400; text-shadow: none; font-family: system-ui, sans-serif; margin-top: 6px; }
   .minus {
     margin: 6px auto 0; padding: 6px 10px; border-radius: 999px; border: 1px solid var(--line);
     color: var(--muted); font-size: 14px;
@@ -104,9 +105,32 @@
   .bb-btn small { font-size: 11px; color: var(--muted); }
   .bb-btn:active { background: #ffffff10; }
   .bb-btn:disabled { opacity: .35; }
-  .steps { flex: 1; display: flex; justify-content: center; gap: 6px; }
-  .steps button { min-width: 44px; padding: 9px 8px; border-radius: 10px; border: 1px solid var(--line); font-weight: 800; color: var(--muted); }
-  .steps button[aria-checked="true"] { background: var(--red); border-color: var(--red); color: #fff; }
+  .bottombar { justify-content: space-around; }
+  .today-btn {
+    flex: none; padding: 8px 12px; border-radius: 999px; background: var(--lime); color: #142000;
+    font-weight: 800; font-size: 14px; white-space: nowrap;
+  }
+  .today-btn:active { filter: brightness(1.15); }
+
+  /* ---------- photos ---------- */
+  .photos { border-top: 1px solid var(--line); padding: 14px 12px 28px; background: #0e0e11; }
+  .photos-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+  .photos-head h2 { flex: 1; margin: 0; font-size: 16px; }
+  .photos-head h2 small { color: var(--muted); font-weight: 400; font-size: 13px; }
+  .upload-btn { position: relative; overflow: hidden; display: inline-flex; align-items: center; cursor: pointer; }
+  .upload-btn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  .photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 6px; }
+  .ph { position: relative; aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: #1b1b21; padding: 0; }
+  .ph img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .ph .tag { position: absolute; left: 6px; top: 6px; font-size: 10px; font-weight: 800; padding: 2px 5px; border-radius: 4px; background: #000a; color: var(--lime); }
+  .photos .muted-note { padding: 8px 0 0; }
+  .lightbox { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border: 0; border-radius: 0; background: #000; display: none; }
+  .lightbox[open] { display: flex; flex-direction: column; }
+  .lightbox .lb-img { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+  .lightbox img { max-width: 100%; max-height: 100%; object-fit: contain; -webkit-user-select: auto; user-select: auto; -webkit-touch-callout: default; }
+  .lightbox .lb-bar { display: flex; align-items: center; gap: 8px; padding: 10px 12px calc(env(safe-area-inset-bottom) + 10px); background: #111; }
+  .lightbox .lb-bar span { flex: 1; color: var(--muted); font-size: 13px; }
+  .lightbox .lb-bar a { color: inherit; text-decoration: none; }
 
   /* ---------- side panels ---------- */
   .scrim { position: fixed; inset: 0; background: #0009; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 9; }
@@ -199,6 +223,7 @@
   <button id="boardBtn" class="board-btn" data-act="open-boards" title="切換 / 新增對戰表">
     <span id="boardName">載入中…</span><small>▾</small>
   </button>
+  <button class="today-btn" data-act="new-today" title="用今天的日期開一張新賽表（沿用目前的玩家）">＋ 今天</button>
   <span id="sync" class="sync" data-s="connecting"><i></i><b>連線中</b></span>
   <button class="icon-btn" data-act="open-settings" aria-label="設定">⚙︎</button>
 </header>
@@ -209,16 +234,22 @@
   <button class="primary" data-act="travel-restore">還原到這一步</button>
 </div>
 
-<main id="board" class="board"></main>
+<main id="main" class="main">
+  <div id="board" class="board"></div>
+  <section id="photos" class="photos">
+    <div class="photos-head">
+      <h2>📷 照片 / GIF <small id="photoCount"></small></h2>
+      <label class="btn primary upload-btn">＋ 上傳<input type="file" id="photoInput" accept="image/*" multiple></label>
+    </div>
+    <div id="photoGrid" class="photo-grid"></div>
+    <p id="photoStatus" class="muted-note"></p>
+  </section>
+</main>
 
 <footer class="bottombar">
   <button class="bb-btn" id="undoBtn" data-act="undo"><span>↶</span><small>撤銷</small></button>
   <button class="bb-btn" id="redoBtn" data-act="redo"><span>↷</span><small>重做</small></button>
-  <div class="steps" role="radiogroup" aria-label="每次點擊加幾分">
-    <button role="radio" data-act="step" data-step="1">+1</button>
-    <button role="radio" data-act="step" data-step="2">+2</button>
-    <button role="radio" data-act="step" data-step="3">+3</button>
-  </div>
+  <button class="bb-btn" data-act="goto-photos"><span>📷</span><small>照片</small></button>
   <button class="bb-btn" data-act="open-history"><span>⏱</span><small>回溯</small></button>
 </footer>
 
@@ -252,6 +283,15 @@
 </aside>
 
 <dialog id="dlg"></dialog>
+<dialog id="lightbox" class="lightbox">
+  <div class="lb-img"><img id="lbImg" alt=""></div>
+  <div class="lb-bar">
+    <span id="lbInfo"></span>
+    <a class="btn" id="lbSave" download>下載</a>
+    <button class="btn danger" data-lb="delete">刪除</button>
+    <button class="btn primary" data-lb="close">關閉</button>
+  </div>
+</dialog>
 <div id="toast" class="toast" role="status"><span></span><button hidden></button></div>
 
 <script>
@@ -297,6 +337,29 @@ function setAt(root, segs, val) {
  *   RemoteStore ：Firebase Realtime Database（REST + 即時串流），多人同時編輯
  * 兩者介面相同：root / watch(path) / unwatch(path) / isLoaded(path) / patch(path, {子路徑: 值})
  * ===================================================================== */
+/* 本機模式的照片存在 IndexedDB（localStorage 容量太小） */
+const IDB = {
+  open() {
+    return (this._db ||= new Promise((res, rej) => {
+      const r = indexedDB.open("bb-photos", 1);
+      r.onupgradeneeded = () => r.result.createObjectStore("p");
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    }));
+  },
+  async run(mode, fn) {
+    const db = await this.open();
+    return new Promise((res, rej) => {
+      const q = fn(db.transaction("p", mode).objectStore("p"));
+      q.onsuccess = () => res(q.result);
+      q.onerror = () => rej(q.error);
+    });
+  },
+  get(k) { return this.run("readonly", (s) => s.get(k)); },
+  put(k, v) { return this.run("readwrite", (s) => s.put(v, k)); },
+  del(k) { return this.run("readwrite", (s) => s.delete(k)); },
+};
+
 class LocalStore {
   constructor() {
     this.mode = "local";
@@ -310,6 +373,9 @@ class LocalStore {
   watch() { queueMicrotask(() => this.onchange()); }
   unwatch() {}
   isLoaded() { return true; }
+  getBlob(path) { return IDB.get(path); }
+  putBlob(path, data) { return IDB.put(path, data); }
+  removeBlob(path) { return IDB.del(path); }
   patch(path, obj) {
     for (const [k, v] of Object.entries(obj)) this.root = setAt(this.root, [...split(path), ...split(k)], v);
     LS.set("localdb", this.root);
@@ -377,6 +443,17 @@ class RemoteStore {
   }
   resync() { for (const p of [...this.wanted]) { this.unwatch(p); this.watch(p); } }
   isLoaded(path) { return this.loaded.has(path); }
+  // 照片這種大檔案不放在即時同步的資料裡，要看的時候才下載
+  async getBlob(path) {
+    const r = await fetch(this.endpoint(path));
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return r.json();
+  }
+  async putBlob(path, data) {
+    const r = await fetch(this.endpoint(path), { method: "PUT", body: JSON.stringify(data) });
+    if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? "沒有權限（請更新資料庫規則，見 README）" : "HTTP " + r.status);
+  }
+  removeBlob(path) { this.patch("", { [path]: null }); return Promise.resolve(); }
   applyLocal(w) {
     for (const [k, v] of Object.entries(w.body)) this.root = setAt(this.root, [...split(w.path), ...split(k)], v);
   }
@@ -446,7 +523,6 @@ const DB_URL = resolveDbUrl();
 const S = {
   store: DB_URL ? new RemoteStore(DB_URL) : new LocalStore(),
   boardId: null,
-  step: LS.get("step", 1),
   travel: null,              // null = 現在；數字 = 回溯檢視「前 N 步」
   redo: [],
   me: LS.get("me", ""),
@@ -482,7 +558,7 @@ function pname(b, pid) { return (b.players && b.players[pid] && b.players[pid].n
  * ===================================================================== */
 function defaultBoardName() {
   const d = new Date();
-  return `${d.getMonth() + 1}/${d.getDate()} 對戰`;
+  return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}（${"日一二三四五六"[d.getDay()]}）`;
 }
 function switchBoard(id) {
   if (S.boardId === id) return;
@@ -497,14 +573,30 @@ function switchBoard(id) {
   }
   render();
 }
-function createBoard(name) {
+function createBoard(name, copyPlayersFrom) {
   const id = genId(), now = Date.now();
-  S.store.patch("", {
+  const up = {
     [`boardIndex/${id}`]: { name, created: now },
     [`boards/${id}/meta`]: { name, created: now },
-  });
+  };
+  const ps = copyPlayersFrom ? playersOf(copyPlayersFrom) : [];
+  ps.forEach((p, i) => (up[`boards/${id}/players/${genId()}${i}`] = { name: p.name, order: i + 1, created: now }));
+  S.store.patch("", up);
   switchBoard(id);
-  return id;
+  return { id, copied: ps.length };
+}
+// 一鍵開今天的賽表：已經有今天的表就直接打開，沒有就新增並沿用目前的玩家
+function newTodayBoard() {
+  const name = defaultBoardName();
+  const idx = boardIndex();
+  const existing = Object.keys(idx).filter((id) => idx[id].name === name).sort((a, c) => (idx[c].created || 0) - (idx[a].created || 0))[0];
+  if (existing) {
+    if (existing === S.boardId) return toast(`現在就是今天的賽表（${name}）`);
+    switchBoard(existing);
+    return toast(`已打開今天的賽表：${name}`);
+  }
+  const { copied } = createBoard(name, board());
+  toast(copied ? `已建立 ${name}，沿用 ${copied} 位玩家，分數從 0 開始` : `已建立 ${name}`);
 }
 function ensureBoard() {
   const idx = boardIndex();
@@ -629,7 +721,7 @@ function playerDialog(pid) {
  * ===================================================================== */
 const PARTIAL = ["", "一", "丅", "下", "止"];
 function tallyHtml(n) {
-  if (n <= 0) return n < 0 ? `<span class="neg">${n}</span>` : `<span class="hint">點這裡加分</span>`;
+  if (n <= 0) return n < 0 ? `<span class="neg">${n}</span>` : `<span class="hint">點一下<br>+1 勝</span>`;
   const chars = Array(Math.floor(n / 5)).fill("正");
   if (n % 5) chars.push(PARTIAL[n % 5]);
   return chars.map((c, i) => `<span style="transform:rotate(${((i * 37) % 7) - 3}deg) translateX(${((i * 53) % 5) - 2}px)">${c}</span>`).join("");
@@ -686,7 +778,7 @@ function render() {
       return `<section class="col">
         <button class="name" data-act="player" data-pid="${p.id}" title="改名 / 排序 / 隱藏">${esc(p.name)}</button>
         <div class="total"><b>${n}</b>${best > 0 && n === best ? '<span class="crown">★</span>' : ""}</div>
-        <button class="tally" data-act="score" data-pid="${p.id}" aria-label="${esc(p.name)} 加 ${S.step} 分">${tallyHtml(n)}</button>
+        <button class="tally" data-act="score" data-pid="${p.id}" aria-label="${esc(p.name)} 加一勝">${tallyHtml(n)}</button>
         <button class="minus" data-act="minus" data-pid="${p.id}" aria-label="${esc(p.name)} 扣 1 分">−1</button>
       </section>`;
     }).join("") + `<div class="add-col"><button data-act="add-player" aria-label="新增玩家">＋</button></div>`;
@@ -695,7 +787,7 @@ function render() {
   // 底部按鈕
   $("#undoBtn").disabled = !act.length || S.travel != null;
   $("#redoBtn").disabled = !S.redo.length || S.travel != null;
-  document.querySelectorAll(".steps button").forEach((btn) => btn.setAttribute("aria-checked", String(+btn.dataset.step === S.step)));
+  renderPhotos(b);
 
   if (S.panel === "history") renderHistory(b, evs, act);
   if (S.panel === "boards") renderBoards(idx);
@@ -732,6 +824,126 @@ function renderBoards(idx) {
       ${id === S.boardId ? "<small>目前</small>" : ""}
     </li>`).join("") || `<li class="muted-note">還沒有對戰表</li>`;
 }
+
+/* =====================================================================
+ * 照片 / GIF
+ *   boards/{id}/photos/{pid}   ：照片資訊（會即時同步）
+ *   photoData/{id}/{pid}       ：照片本身（data URL，要看時才下載）
+ * ===================================================================== */
+const photoCache = new Map();   // "board/photo" -> Promise<objectURL|null>
+let photoKey = "";
+function photosOf(b) {
+  return Object.entries(b.photos || {}).map(([id, p]) => ({ id, ...p })).sort((a, c) => (a.t || 0) - (c.t || 0));
+}
+function photoUrl(bid, phid) {
+  const k = `${bid}/${phid}`;
+  if (!photoCache.has(k)) {
+    const pr = S.store.getBlob(`photoData/${k}`)
+      .then(async (d) => (d ? URL.createObjectURL(await (await fetch(d)).blob()) : null))
+      .catch(() => null)
+      .then((u) => { if (!u) photoCache.delete(k); return u; });
+    photoCache.set(k, pr);
+  }
+  return photoCache.get(k);
+}
+function renderPhotos(b) {
+  const list = S.boardId ? photosOf(b) : [];
+  $("#photoCount").textContent = list.length ? `（${list.length}）` : "";
+  const key = S.boardId + ":" + list.map((p) => p.id).join(",");
+  if (key === photoKey) return;
+  photoKey = key;
+  const grid = $("#photoGrid");
+  grid.innerHTML = list.map((p) => `<button class="ph" data-act="photo" data-phid="${p.id}" aria-label="照片">
+      <img alt="" data-phid="${p.id}">${p.type === "gif" ? '<span class="tag">GIF</span>' : ""}</button>`).join("");
+  if (!list.length) $("#photoStatus").textContent = "今天比賽的照片或 GIF 可以放在這裡，大家都看得到。";
+  else if (!uploading) $("#photoStatus").textContent = "";
+  const bid = S.boardId;
+  for (const p of list) {
+    photoUrl(bid, p.id).then((u) => {
+      const img = grid.querySelector(`img[data-phid="${p.id}"]`);
+      if (u && img) img.src = u;
+      else if (!u) setTimeout(() => { if (photoKey === key) { photoKey = ""; render(); } }, 3000);  // 資料還沒到，稍後再試
+    });
+  }
+}
+function readAsDataURL(blob) {
+  return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(blob); });
+}
+async function prepareImage(file) {
+  if (file.type === "image/gif") {
+    if (file.size > 7 * 1024 * 1024) throw new Error("GIF 超過 7MB，請先壓縮");
+    return { data: await readAsDataURL(file), type: "gif", size: file.size };
+  }
+  // 一般照片：縮到最長邊 1600px、轉成 JPEG，手機原圖幾 MB 會變成幾百 KB
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error("無法讀取這張圖片")); i.src = url; });
+    const scale = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.naturalWidth * scale);
+    c.height = Math.round(img.naturalHeight * scale);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    const data = c.toDataURL("image/jpeg", 0.82);
+    return { data, type: "jpg", w: c.width, h: c.height, size: Math.round(data.length * 0.75) };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+let uploading = false;
+async function uploadPhotos(files) {
+  if (!S.boardId || !files.length) return;
+  const bid = S.boardId, status = $("#photoStatus");
+  uploading = true;
+  let ok = 0;
+  for (let i = 0; i < files.length; i++) {
+    status.textContent = `上傳中 ${i + 1} / ${files.length}…`;
+    try {
+      const { data, ...info } = await prepareImage(files[i]);
+      const id = genId();
+      await S.store.putBlob(`photoData/${bid}/${id}`, data);
+      S.store.patch(`boards/${bid}`, { [`photos/${id}`]: { ...info, t: Date.now(), by: S.me || "匿名" } });
+      ok++;
+    } catch (err) {
+      toast(`「${files[i].name}」上傳失敗：${err.message}`);
+    }
+  }
+  uploading = false;
+  status.textContent = ok ? `已上傳 ${ok} 張` : "";
+  setTimeout(() => { if (!uploading && status.textContent.startsWith("已上傳")) status.textContent = ""; }, 3000);
+}
+let lbPhoto = null;
+async function openPhoto(phid) {
+  const p = (board().photos || {})[phid];
+  if (!p) return;
+  lbPhoto = { bid: S.boardId, id: phid };
+  const lb = $("#lightbox");
+  $("#lbImg").removeAttribute("src");
+  $("#lbInfo").textContent = `${p.by || ""} · ${fmtTime(p.t, false)}`;
+  lb.showModal();
+  const u = await photoUrl(S.boardId, phid);
+  if (u && lbPhoto && lbPhoto.id === phid) {
+    $("#lbImg").src = u;
+    $("#lbSave").href = u;
+    $("#lbSave").download = `${(boardIndex()[S.boardId] || {}).name || "photo"}-${phid}.${p.type === "gif" ? "gif" : "jpg"}`.replace(/[\\/:*?"<>|（）]/g, "_");
+  }
+}
+$("#lightbox").addEventListener("click", (e) => {
+  const act = e.target.closest("[data-lb]")?.dataset.lb;
+  const lb = $("#lightbox");
+  if (act === "close" || e.target.closest(".lb-img") && e.target.tagName !== "IMG") return lb.close();
+  if (act === "delete" && lbPhoto) {
+    if (!confirm("確定要刪除這張照片嗎？所有人都會看不到。")) return;
+    const { bid, id } = lbPhoto;
+    S.store.patch(`boards/${bid}`, { [`photos/${id}`]: null });
+    S.store.removeBlob(`photoData/${bid}/${id}`);
+    lb.close();
+  }
+});
+$("#photoInput").addEventListener("change", (e) => {
+  const files = [...e.target.files];
+  e.target.value = "";
+  uploadPhotos(files);
+});
 
 /* =====================================================================
  * 面板 / 對話框 / 提示
@@ -825,7 +1037,7 @@ function exportCsv() {
   const evs = eventsOf(b);
   const sc = scoresOf(activeOf(evs));
   const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-  const rows = [["玩家", "總分"].map(q).join(",")];
+  const rows = [["玩家", "勝場"].map(q).join(",")];
   for (const p of playersOf(b, true)) rows.push([p.name, sc[p.id] || 0].map(q).join(","));
   rows.push("", ["時間", "玩家", "分數", "記錄者", "狀態"].map(q).join(","));
   for (const e of evs) rows.push([new Date(e.t).toLocaleString(), pname(b, e.p), e.d, e.by || "", e.u ? "已撤銷" : ""].map(q).join(","));
@@ -900,13 +1112,15 @@ document.addEventListener("click", async (e) => {
   if (!el || el.closest("dialog")) return;
   const a = el.dataset.act;
   switch (a) {
-    case "score": return addScore(el.dataset.pid, S.step, el);
+    case "score": return addScore(el.dataset.pid, 1, el);
     case "minus": return addScore(el.dataset.pid, -1, el.parentElement.querySelector(".tally"));
     case "player": return playerDialog(el.dataset.pid);
     case "add-player": return addPlayer();
     case "undo": return undo();
     case "redo": return redo();
-    case "step": S.step = +el.dataset.step; LS.set("step", S.step); return render();
+    case "new-today": return newTodayBoard();
+    case "goto-photos": return $("#photos").scrollIntoView({ behavior: "smooth" });
+    case "photo": return openPhoto(el.dataset.phid);
     case "open-history": return openPanel("history");
     case "open-boards": return openPanel("boards");
     case "open-settings": return settingsDialog();
@@ -940,7 +1154,7 @@ document.addEventListener("click", async (e) => {
       const id = S.boardId;
       S.store.unwatch(boardPath());
       S.boardId = null;
-      S.store.patch("", { [`boardIndex/${id}`]: null, [`boards/${id}`]: null });
+      S.store.patch("", { [`boardIndex/${id}`]: null, [`boards/${id}`]: null, [`photoData/${id}`]: null });
       return render();
     }
   }
