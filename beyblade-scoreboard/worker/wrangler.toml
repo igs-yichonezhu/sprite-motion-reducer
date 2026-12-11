@@ -1,0 +1,14 @@
+# 用 wrangler 部署時的設定（用 Cloudflare 網頁後台部署的話可以忽略這個檔案）
+name = "beyblade-scoreboard-api"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "beyblade-scoreboard"
+database_id = "請貼上 wrangler d1 create 產生的 id"
+
+# 可選：限制只有你的 GitHub Pages 能呼叫
+# [vars]
+# ALLOWED_ORIGINS = "https://igs-yichonezhu.github.io"
+# 通關密碼請用：npx wrangler secret put PASSCODE

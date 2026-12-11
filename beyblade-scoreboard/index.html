@@ -333,9 +333,10 @@ function setAt(root, segs, val) {
 
 /* =====================================================================
  * 資料層
- *   LocalStore  ：只存在這台裝置（localStorage，同一台裝置多分頁會同步）
- *   RemoteStore ：Firebase Realtime Database（REST + 即時串流），多人同時編輯
+ *   LocalStore ：只存在這台裝置（localStorage + IndexedDB，同一台裝置多分頁會同步）
+ *   ApiStore   ：自己的 Cloudflare Worker（worker/worker.js），多人同時編輯
  * 兩者介面相同：root / watch(path) / unwatch(path) / isLoaded(path) / patch(path, {子路徑: 值})
+ *               blobUrl(path) / putBlob(path, blob) / removeBlob(path)
  * ===================================================================== */
 /* 本機模式的照片存在 IndexedDB（localStorage 容量太小） */
 const IDB = {
@@ -373,8 +374,12 @@ class LocalStore {
   watch() { queueMicrotask(() => this.onchange()); }
   unwatch() {}
   isLoaded() { return true; }
-  getBlob(path) { return IDB.get(path); }
-  putBlob(path, data) { return IDB.put(path, data); }
+  async blobUrl(path) {
+    const v = await IDB.get(path);
+    if (!v) return null;
+    return URL.createObjectURL(typeof v === "string" ? await (await fetch(v)).blob() : v);
+  }
+  putBlob(path, blob) { return IDB.put(path, blob); }
   removeBlob(path) { return IDB.del(path); }
   patch(path, obj) {
     for (const [k, v] of Object.entries(obj)) this.root = setAt(this.root, [...split(path), ...split(k)], v);
@@ -383,77 +388,105 @@ class LocalStore {
   }
 }
 
-class RemoteStore {
+class ApiStore {
   constructor(url) {
     this.mode = "remote";
     this.url = url.replace(/\/+$/, "");
     this.root = LS.get("cache:" + this.url, {});        // 上次看到的資料，離線時也能先顯示
     this.queue = LS.get("queue:" + this.url, []);       // 還沒送出的寫入，重新整理也不會遺失
-    this.sources = new Map();
+    this.passcode = LS.get("passcode:" + this.url, "");
     this.wanted = new Set();
     this.loaded = new Set();
     this.onchange = () => {};
     this.state = "connecting";
     this.error = "";
+    this.rev = null;          // 伺服器版本號：沒變就不用重新下載
+    this.revKey = null;       // 版本號對應的是哪些路徑
+    this.writes = 0;
     this.reapply();
-    window.addEventListener("online", () => this.flush());
+    setInterval(() => { if (!document.hidden) this.poll(); }, 2500);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) this.poll(); });
+    window.addEventListener("online", () => { this.flush(); this.poll(); });
     this.flush();
   }
   get status() { return { state: this.state, pending: this.queue.length, error: this.error }; }
-  endpoint(path) {
-    const p = split(path).map(encodeURIComponent).join("/");
-    return `${this.url}/${p}.json`;
+  async req(method, path, body, type) {
+    const headers = {};
+    if (this.passcode) headers["X-Passcode"] = this.passcode;
+    if (type) headers["Content-Type"] = type;
+    const r = await fetch(this.url + path, { method, headers, body, cache: "no-store" });
+    if (r.status === 401) {
+      await this.askPasscode();
+      throw Object.assign(new Error("需要通關密碼"), { auth: true });
+    }
+    if (!r.ok) {
+      let msg = "HTTP " + r.status;
+      try { msg = (await r.json()).error || msg; } catch {}
+      throw Object.assign(new Error(msg), { status: r.status });
+    }
+    return r;
   }
-  watch(path) {
-    this.wanted.add(path);
-    if (this.sources.has(path)) return;
-    const es = new EventSource(this.endpoint(path));
-    const base = split(path);
-    const handle = (kind) => (e) => {
-      let msg;
-      try { msg = JSON.parse(e.data); } catch { return; }
-      if (!msg) return;
-      const segs = [...base, ...split(msg.path)];
-      if (kind === "put") this.root = setAt(this.root, segs, msg.data);
-      else for (const [k, v] of Object.entries(msg.data || {})) this.root = setAt(this.root, [...segs, ...split(k)], v);
-      this.loaded.add(path);
-      if (this.state !== "error") this.state = "online";
-      this.reapply();
-      this.saveCache();
+  askPasscode() {
+    if (this.denied) return Promise.resolve();
+    return (this._asking ||= (async () => {
+      this.state = "error";
+      this.error = "需要通關密碼";
       this.onchange();
-    };
-    es.addEventListener("put", handle("put"));
-    es.addEventListener("patch", handle("patch"));
-    es.addEventListener("cancel", () => { this.state = "error"; this.error = "讀取被拒絕，請檢查資料庫規則"; this.onchange(); });
-    es.onerror = () => {
-      if (this.state !== "error") this.state = "offline";
-      this.onchange();
-      if (es.readyState === EventSource.CLOSED) {      // 無法自動重連時，自己重開
-        this.sources.delete(path);
-        setTimeout(() => { if (this.wanted.has(path)) this.watch(path); }, 4000);
-      }
-    };
-    this.sources.set(path, es);
+      const k = await promptText("請輸入通關密碼", "", "問開這個計分表的人");
+      this._asking = null;
+      if (k) this.setPasscode(k);
+      else { this.denied = true; this.error = "需要通關密碼（可以到設定輸入）"; this.onchange(); }
+    })());
   }
-  unwatch(path) {
-    this.wanted.delete(path);
-    this.loaded.delete(path);
-    const es = this.sources.get(path);
-    if (es) { es.close(); this.sources.delete(path); }
+  setPasscode(k) {
+    this.passcode = k;
+    LS.set("passcode:" + this.url, k);
+    this.denied = false;
+    this.state = "connecting";
+    this.error = "";
+    this.rev = this.revKey = null;
+    this.flush();
+    this.poll();
   }
-  resync() { for (const p of [...this.wanted]) { this.unwatch(p); this.watch(p); } }
+  watch(path) { this.wanted.add(path); this.poll(); }
+  unwatch(path) { this.wanted.delete(path); this.loaded.delete(path); }
   isLoaded(path) { return this.loaded.has(path); }
-  // 照片這種大檔案不放在即時同步的資料裡，要看的時候才下載
-  async getBlob(path) {
-    const r = await fetch(this.endpoint(path));
-    if (!r.ok) throw new Error("HTTP " + r.status);
-    return r.json();
+  async poll() {
+    if (this.denied || !this.wanted.size) return;
+    if (this.polling) { this.again = true; return; }
+    this.polling = true;
+    this.again = false;
+    const paths = [...this.wanted].sort(), key = paths.join(","), writes = this.writes;
+    try {
+      const rev = key === this.revKey ? this.rev : "";
+      const res = await (await this.req("GET", `/api/state?paths=${encodeURIComponent(key)}&rev=${rev ?? ""}`)).json();
+      if (this.writes !== writes) {
+        this.again = true;                 // 查詢途中自己又寫入了，這份結果可能是舊的
+      } else if (!res.same) {
+        for (const p of paths) {
+          if (!this.wanted.has(p)) continue;
+          this.root = setAt(this.root, split(p), res.data[p]);
+          this.loaded.add(p);
+        }
+        this.rev = res.rev;
+        this.revKey = key;
+        this.reapply();
+        this.saveCache();
+      }
+      if (!this.denied) { this.state = "online"; this.error = ""; }
+    } catch (err) {
+      if (!err.auth && !this.denied) this.state = "offline";
+    }
+    this.polling = false;
+    this.onchange();
+    if (this.again) this.poll();
   }
-  async putBlob(path, data) {
-    const r = await fetch(this.endpoint(path), { method: "PUT", body: JSON.stringify(data) });
-    if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? "沒有權限（請更新資料庫規則，見 README）" : "HTTP " + r.status);
+  async blobUrl(path) {
+    const r = await this.req("GET", "/api/blob/" + path);
+    return URL.createObjectURL(await r.blob());
   }
-  removeBlob(path) { this.patch("", { [path]: null }); return Promise.resolve(); }
+  async putBlob(path, blob) { await this.req("PUT", "/api/blob/" + path, blob, blob.type || "image/jpeg"); }
+  async removeBlob(path) { try { await this.req("DELETE", "/api/blob/" + path); } catch {} }
   applyLocal(w) {
     for (const [k, v] of Object.entries(w.body)) this.root = setAt(this.root, [...split(w.path), ...split(k)], v);
   }
@@ -472,63 +505,60 @@ class RemoteStore {
     this.flush();
   }
   async flush() {
-    if (this.flushing) return;
+    if (this.flushing || this.denied) return;
     this.flushing = true;
     let delay = 1000;
-    while (this.queue.length) {
-      const w = this.queue[0];
+    while (this.queue.length && !this.denied) {
       try {
-        const r = await fetch(this.endpoint(w.path), { method: "PATCH", body: JSON.stringify(w.body) });
-        if (r.ok) {
-          this.queue.shift();
-          delay = 1000;
-          if (this.state === "offline") this.state = "online";
-        } else if (r.status >= 400 && r.status < 500) {
-          this.queue.shift();
-          this.state = "error";
-          this.error = `寫入被拒絕（${r.status}），請檢查資料庫網址與規則`;
-          toast(this.error);
-          this.resync();
-        } else {
-          throw new Error("HTTP " + r.status);
-        }
-        LS.set("queue:" + this.url, this.queue);
-        this.onchange();
+        await this.req("POST", "/api/patch", JSON.stringify(this.queue[0]), "application/json");
+        this.queue.shift();
+        this.writes++;
+        delay = 1000;
+        if (this.state !== "error") this.state = "online";
       } catch (err) {
-        if (this.state !== "error") this.state = "offline";
-        this.onchange();
-        await sleep(delay);
-        delay = Math.min(delay * 2, 15000);
+        if (err.status >= 400 && err.status < 500) {
+          this.queue.shift();                    // 伺服器拒絕的寫入不重試，重新下載正確資料
+          toast("寫入失敗：" + err.message);
+          this.rev = this.revKey = null;
+        } else if (!err.auth && !this.denied) {
+          this.state = "offline";
+          this.onchange();
+          await sleep(delay);
+          delay = Math.min(delay * 2, 15000);
+        }
       }
+      LS.set("queue:" + this.url, this.queue);
+      this.onchange();
     }
     this.flushing = false;
     this.onchange();
+    this.poll();
   }
 }
 
 /* =====================================================================
  * 狀態
  * ===================================================================== */
-function resolveDbUrl() {
+function resolveApiUrl() {
   const q = new URLSearchParams(location.search);
-  if (q.has("db")) {
-    LS.set("dbUrl", (q.get("db") || "").trim());
-    q.delete("db");
+  if (q.has("api")) {
+    LS.set("apiUrl", (q.get("api") || "").trim());
+    q.delete("api");
     const qs = q.toString();
     history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash);
   }
-  return (LS.get("dbUrl", "") || (window.SCOREBOARD_CONFIG && window.SCOREBOARD_CONFIG.databaseURL) || "").trim();
+  return (LS.get("apiUrl", "") || (window.SCOREBOARD_CONFIG && window.SCOREBOARD_CONFIG.apiURL) || "").trim();
 }
-const DB_URL = resolveDbUrl();
+const API_URL = resolveApiUrl();
 const S = {
-  store: DB_URL ? new RemoteStore(DB_URL) : new LocalStore(),
+  store: API_URL ? new ApiStore(API_URL) : new LocalStore(),
   boardId: null,
   travel: null,              // null = 現在；數字 = 回溯檢視「前 N 步」
   redo: [],
   me: LS.get("me", ""),
   panel: null,
 };
-const lastBoardKey = "lastBoard:" + (DB_URL || "local");
+const lastBoardKey = "lastBoard:" + (API_URL || "local");
 
 const boardPath = () => `boards/${S.boardId}`;
 const board = () => getAt(S.store.root, ["boards", S.boardId]) || {};
@@ -747,14 +777,14 @@ function render() {
   const syncEl = $("#sync");
   let s = st.state, label;
   if (s === "local") label = "本機模式";
-  else if (s === "error") label = "錯誤";
+  else if (s === "error") label = st.error && st.error.includes("密碼") ? "需要密碼" : "錯誤";
   else if (s === "offline") label = st.pending ? `離線・待送 ${st.pending}` : "離線";
   else if (s === "connecting") label = "連線中";
   else if (st.pending) { s = "pending"; label = `同步中 ${st.pending}`; }
   else label = "已同步";
   syncEl.dataset.s = s;
   syncEl.querySelector("b").textContent = label;
-  syncEl.title = st.error || (s === "local" ? "資料只存在這台裝置。到設定填入共用資料庫網址即可多人同時編輯。" : "多人共用資料庫");
+  syncEl.title = st.error || (s === "local" ? "資料只存在這台裝置。到設定填入共用伺服器網址即可多人同時編輯。" : "多人共用伺服器");
 
   // 回溯橫幅
   const banner = $("#travelBanner");
@@ -828,7 +858,7 @@ function renderBoards(idx) {
 /* =====================================================================
  * 照片 / GIF
  *   boards/{id}/photos/{pid}   ：照片資訊（會即時同步）
- *   photoData/{id}/{pid}       ：照片本身（data URL，要看時才下載）
+ *   photoData/{id}/{pid}       ：照片本身（要看時才下載）
  * ===================================================================== */
 const photoCache = new Map();   // "board/photo" -> Promise<objectURL|null>
 let photoKey = "";
@@ -838,8 +868,7 @@ function photosOf(b) {
 function photoUrl(bid, phid) {
   const k = `${bid}/${phid}`;
   if (!photoCache.has(k)) {
-    const pr = S.store.getBlob(`photoData/${k}`)
-      .then(async (d) => (d ? URL.createObjectURL(await (await fetch(d)).blob()) : null))
+    const pr = S.store.blobUrl(`photoData/${k}`)
       .catch(() => null)
       .then((u) => { if (!u) photoCache.delete(k); return u; });
     photoCache.set(k, pr);
@@ -866,13 +895,10 @@ function renderPhotos(b) {
     });
   }
 }
-function readAsDataURL(blob) {
-  return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(blob); });
-}
 async function prepareImage(file) {
   if (file.type === "image/gif") {
     if (file.size > 7 * 1024 * 1024) throw new Error("GIF 超過 7MB，請先壓縮");
-    return { data: await readAsDataURL(file), type: "gif", size: file.size };
+    return { blob: file, type: "gif", size: file.size };
   }
   // 一般照片：縮到最長邊 1600px、轉成 JPEG，手機原圖幾 MB 會變成幾百 KB
   const url = URL.createObjectURL(file);
@@ -883,8 +909,9 @@ async function prepareImage(file) {
     c.width = Math.round(img.naturalWidth * scale);
     c.height = Math.round(img.naturalHeight * scale);
     c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-    const data = c.toDataURL("image/jpeg", 0.82);
-    return { data, type: "jpg", w: c.width, h: c.height, size: Math.round(data.length * 0.75) };
+    const blob = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.82));
+    if (!blob) throw new Error("圖片轉檔失敗");
+    return { blob, type: "jpg", w: c.width, h: c.height, size: blob.size };
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -898,9 +925,9 @@ async function uploadPhotos(files) {
   for (let i = 0; i < files.length; i++) {
     status.textContent = `上傳中 ${i + 1} / ${files.length}…`;
     try {
-      const { data, ...info } = await prepareImage(files[i]);
+      const { blob, ...info } = await prepareImage(files[i]);
       const id = genId();
-      await S.store.putBlob(`photoData/${bid}/${id}`, data);
+      await S.store.putBlob(`photoData/${bid}/${id}`, blob);
       S.store.patch(`boards/${bid}`, { [`photos/${id}`]: { ...info, t: Date.now(), by: S.me || "匿名" } });
       ok++;
     } catch (err) {
@@ -1020,7 +1047,7 @@ function popAt(el, text, neg) {
 function shareLink() {
   const u = new URL(location.href);
   u.search = "";
-  if (DB_URL && DB_URL !== (window.SCOREBOARD_CONFIG && window.SCOREBOARD_CONFIG.databaseURL)) u.searchParams.set("db", DB_URL);
+  if (API_URL && API_URL !== (window.SCOREBOARD_CONFIG && window.SCOREBOARD_CONFIG.apiURL)) u.searchParams.set("api", API_URL);
   u.hash = "b=" + S.boardId;
   return u.toString();
 }
@@ -1050,19 +1077,22 @@ function exportJson() {
 }
 function settingsDialog() {
   const hidden = playersOf(board(), true).filter((p) => p.archived);
-  const configUrl = (window.SCOREBOARD_CONFIG && window.SCOREBOARD_CONFIG.databaseURL) || "";
+  const configUrl = (window.SCOREBOARD_CONFIG && window.SCOREBOARD_CONFIG.apiURL) || "";
   openDialog(`
     <h3>設定</h3>
     <label>你的暱稱（會顯示在歷史紀錄裡）
       <input type="text" name="me" value="${esc(S.me)}" placeholder="例如：小明" maxlength="20" autocomplete="off">
     </label>
-    <label>共用資料庫網址（Firebase Realtime Database）
-      <input type="url" name="db" value="${esc(LS.get("dbUrl", "") || "")}" placeholder="${esc(configUrl || "https://xxx-default-rtdb.firebasedatabase.app")}" autocomplete="off">
+    <label>共用伺服器網址（Cloudflare Worker）
+      <input type="url" name="db" value="${esc(LS.get("apiUrl", "") || "")}" placeholder="${esc(configUrl || "https://beyblade-scoreboard-api.xxx.workers.dev")}" autocomplete="off">
     </label>
-    <p class="note">${DB_URL
-      ? `目前連到：<code>${esc(DB_URL)}</code>，所有打開同一個連結的人會即時看到彼此的修改。`
-      : `目前是<b>本機模式</b>：資料只存在這台裝置。填入共用資料庫網址後，大家就能同時編輯（設定方法見 README）。`}
-      ${configUrl ? "留空 = 使用 config.js 裡的預設資料庫。" : ""}</p>
+    ${API_URL ? `<label>通關密碼（伺服器有設才需要）
+      <input type="text" name="pass" value="${esc(S.store.passcode || "")}" autocomplete="off">
+    </label>` : ""}
+    <p class="note">${API_URL
+      ? `目前連到：<code>${esc(API_URL)}</code>，所有打開同一個網頁的人會同步看到彼此的修改（約 2–3 秒）。`
+      : `目前是<b>本機模式</b>：資料只存在這台裝置。填入共用伺服器網址後，大家就能同時編輯（部署方法見 README）。`}
+      ${configUrl ? "留空 = 使用 config.js 裡的預設伺服器。" : ""}</p>
     <div class="row">
       <button class="btn primary" data-do="share">複製分享連結</button>
       <button class="btn" data-do="csv">匯出 CSV</button>
@@ -1092,11 +1122,13 @@ function settingsDialog() {
       if (act === "submit") {
         S.me = d.querySelector("[name=me]").value.trim();
         LS.set("me", S.me);
+        const passEl = d.querySelector("[name=pass]");
+        if (passEl && passEl.value.trim() !== (S.store.passcode || "")) S.store.setPasscode(passEl.value.trim());
         const db = d.querySelector("[name=db]").value.trim();
         d.close();
-        if (db !== (LS.get("dbUrl", "") || "")) {
-          if (db && !/^https:\/\/[^/]+/.test(db)) return toast("資料庫網址要以 https:// 開頭");
-          LS.set("dbUrl", db);
+        if (db !== (LS.get("apiUrl", "") || "")) {
+          if (db && !/^https?:\/\/[^/]+/.test(db)) return toast("伺服器網址要以 https:// 開頭");
+          LS.set("apiUrl", db);
           location.hash = "";
           location.reload();
         }
@@ -1154,7 +1186,8 @@ document.addEventListener("click", async (e) => {
       const id = S.boardId;
       S.store.unwatch(boardPath());
       S.boardId = null;
-      S.store.patch("", { [`boardIndex/${id}`]: null, [`boards/${id}`]: null, [`photoData/${id}`]: null });
+      S.store.patch("", { [`boardIndex/${id}`]: null, [`boards/${id}`]: null });
+      S.store.removeBlob(`photoData/${id}`);
       return render();
     }
   }

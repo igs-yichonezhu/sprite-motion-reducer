@@ -2,7 +2,7 @@
 
 把手寫的「正」字計分表做成網頁：手機打開就能用，多人可以同時計分、即時同步，並且能撤銷、重做和回溯到任何一步。
 
-不用安裝，也不用另外架伺服器，只要一個靜態網頁（GitHub Pages）加上一個免費的 Firebase Realtime Database。
+不用安裝 App。網頁放在 GitHub Pages，共用資料放在你自己 Cloudflare 帳號裡的 Worker + D1 資料庫（免費方案）。
 
 ## 功能
 
@@ -28,35 +28,39 @@
 
 ### 2. 大家一起編輯（共用模式）
 
-只需要設定一次：
+資料存在你自己的 Cloudflare 帳號裡：一個 Worker 加上一個 D1 資料庫，做法跟 delivery-tally 一樣，免費方案就夠用。只需要部署一次。
 
-1. 到 [Firebase Console](https://console.firebase.google.com/) 用 Google 帳號登入，點「新增專案」。名稱隨意，Google Analytics 可以關掉。
-2. 在左側選單選「建構 → Realtime Database」，然後按「建立資料庫」。
-   - 位置建議選 `asia-southeast1`（新加坡），台灣連線比較快。
-   - 安全性規則先選「以鎖定模式啟動」。
-3. 切到「規則」分頁，把內容換成下面這段，再按「發布」：
+#### 方法一：在 Cloudflare 網頁後台操作（不用裝任何東西）
 
-   ```json
-   {
-     "rules": {
-       "boardIndex": { ".read": true, ".write": true },
-       "boards": {
-         "$board": { ".read": true, ".write": true }
-       },
-       "photoData": {
-         "$board": { ".read": true, ".write": true }
-       }
-     }
-   }
-   ```
+1. **建資料庫**：到 [Cloudflare Dashboard](https://dash.cloudflare.com/)，左側選「儲存體和資料庫 / Storage & Databases → D1 SQL Database」，按「建立 / Create」，名稱填 `beyblade-scoreboard`。資料表不用自己建，Worker 第一次執行時會自動建立。
+2. **建 Worker**：左側選「Workers 和 Pages / Workers & Pages」→「建立 / Create」→「建立 Worker / Create Worker」，名稱填 `beyblade-scoreboard-api`，先按「部署 / Deploy」。
+3. **貼程式**：在 Worker 頁面按「編輯程式碼 / Edit code」，把 [`worker/worker.js`](worker/worker.js) 的內容**整個**貼上，蓋掉原本的範例，再按「部署 / Deploy」。
+4. **綁定資料庫**：到 Worker 的「設定 / Settings → 繫結 / Bindings」，按「新增 / Add」並選「D1 資料庫 / D1 database」。
+   - 變數名稱填 **`DB`**（一定要是這兩個大寫字母）。
+   - 資料庫選剛剛建的 `beyblade-scoreboard`，儲存後重新部署。
+5. **（建議）加安全設定**：在「設定 / Settings → 變數和祕密 / Variables and Secrets」新增：
+   - `PASSCODE`，類型選「祕密 / Secret」：通關密碼，朋友第一次打開網頁時要輸入一次。不設的話，知道網址的人都能改。
+   - `ALLOWED_ORIGINS`，類型選「文字 / Text」，值填 `https://igs-yichonezhu.github.io`：只讓你的 GitHub Pages 呼叫這個 API。
+6. **確認**：打開 Worker 網址（例如 `https://beyblade-scoreboard-api.yichonezhu.workers.dev`），看到 `{"ok":true,"name":"beyblade-scoreboard-api",...}` 就成功了。有設 `PASSCODE` 的話會看到「需要通關密碼」，這也代表部署成功。
 
-4. 回到「資料」分頁，複製上方的資料庫網址，例如：
-   `https://beyblade-score-default-rtdb.asia-southeast1.firebasedatabase.app`
-5. 接下來二選一：
-   - **A. 寫進專案（推薦）**：把網址填進 `config.js` 的 `databaseURL`，commit 並推上 GitHub。之後所有人打開 GitHub Pages 的網址，就會連到同一份資料。
-   - **B. 不改檔案**：打開網頁，在「⚙︎ 設定」貼上網址並儲存，再按「複製分享連結」傳給朋友。他們點開連結後會自動連到同一個資料庫，裝置也會記住設定。
+#### 方法二：用 wrangler 指令（會用終端機的話比較快）
 
-設定完成後，右上角會顯示綠燈「已同步」。
+```bash
+cd beyblade-scoreboard/worker
+npx wrangler login
+npx wrangler d1 create beyblade-scoreboard      # 把印出來的 database_id 貼進 wrangler.toml
+npx wrangler deploy
+npx wrangler secret put PASSCODE                # 可選：設定通關密碼
+```
+
+#### 把網頁接上 Worker
+
+二選一：
+
+- **A. 寫進專案（推薦）**：把 Worker 網址填進 `config.js` 的 `apiURL`，commit 並推上 GitHub。之後所有人打開 GitHub Pages 的網址，就會連到同一份資料。
+- **B. 不改檔案**：打開網頁，在「⚙︎ 設定」貼上 Worker 網址並儲存，再按「複製分享連結」傳給朋友。
+
+接好之後，右上角會顯示綠燈「已同步」。別人的修改大約 2–3 秒後會出現在你的畫面上。
 
 ### GitHub Pages 網址
 
@@ -70,8 +74,8 @@ https://igs-yichonezhu.github.io/sprite-motion-reducer/beyblade-scoreboard/
 
 ## 注意事項
 
-- 規則設成任何人都能讀寫，所以**知道網址的人都能編輯**。這適合朋友之間使用，網址不要公開張貼。
-- Firebase 免費方案（Spark）可以存 1 GB 資料、每月下載 10 GB、同時 100 個連線。計分用不完；照片一張大約 200–400 KB，放幾千張也還在額度內。
+- **安全性**：資料只存在你自己的 Cloudflare 帳號。設了 `PASSCODE` 之後，沒有密碼的人讀不到也改不了；再加上 `ALLOWED_ORIGINS`，其他網站也不能呼叫你的 API。
+- **免費額度**：Workers 每天 10 萬次請求；D1 有 5 GB 空間，每天可讀 500 萬列、寫 10 萬列。網頁開著時每 2.5 秒檢查一次更新（切到背景就暫停），6 個人玩一整晚大約用掉 2–3 萬次請求，綽綽有餘。照片一張大約 200–400 KB，放上萬張也還在額度內。
 - 本機模式下照片存在這台裝置的瀏覽器裡（IndexedDB），只有這台裝置看得到。
 - 刪除對戰表就真的刪掉了，所有人都看不到，建議先到「設定」匯出備份。撤銷和回溯則不會刪資料。
 
@@ -83,7 +87,9 @@ boards/{boardId}/meta          { name, created }
 boards/{boardId}/players/{id}  { name, order, created, archived? }
 boards/{boardId}/events/{id}   { p: 玩家id, d: 分數, t: 時間, by: 記錄者, u?: 撤銷時間 }
 boards/{boardId}/photos/{id}   { type: jpg|gif, w, h, size, t, by }  照片資訊（即時同步）
-photoData/{boardId}/{id}       "data:image/...;base64,..."        照片本身（要看的時候才下載）
+photoData/{boardId}/{id}       圖片原始檔（存在 D1 的 blobs 資料表）  照片本身（要看的時候才下載）
 ```
+
+Worker（`worker/worker.js`）把每次寫入存成 `nodes` 資料表的一列（路徑 + JSON + 版本號），讀取時依版本號合併回一棵樹。每次寫入都會讓全域版本號 +1，網頁輪詢時版本號沒變就只回一個很小的回應。
 
 每個玩家的總分 = 這位玩家所有沒被撤銷的 events 的 `d` 加總。回溯也是用同一份 events 算出當時的比分，所以不需要另外存快照。
