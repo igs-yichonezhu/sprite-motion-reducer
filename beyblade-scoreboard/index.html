@@ -7,10 +7,15 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>陀螺對戰計分表</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<!-- 手寫字體：英文數字用 Caveat，中文用霞鶩文楷；載不到時會退回系統楷體 -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=LXGW+WenKai+TC:wght@700&display=swap">
 <script src="config.js"></script>
 <style>
   :root {
     --bg: #0b0b0d; --bar: #101013; --panel: #141418; --line: #26262c;
+    --hand: "Caveat", "LXGW WenKai TC", "Kaiti TC", "BiauKai", "DFKai-SB", "STKaiti", cursive;
     --text: #f2f2f2; --muted: #8b8b95; --red: #ff3a2f; --lime: #a8e63a; --amber: #ffb020; --gold: #ffd54a;
   }
   * { box-sizing: border-box; }
@@ -44,6 +49,9 @@
   .sync[data-s="pending"] i, .sync[data-s="connecting"] i { background: var(--amber); }
   .sync[data-s="offline"] i, .sync[data-s="error"] i { background: var(--red); }
   .icon-btn { width: 42px; height: 42px; border-radius: 10px; font-size: 20px; flex: none; }
+  @media (max-width: 420px) {   /* 手機上同步正常時只留燈號，讓標題有空間 */
+    .sync[data-s="online"] b, .sync[data-s="local"] b { display: none; }
+  }
 
   /* ---------- time-travel banner ---------- */
   .banner {
@@ -60,26 +68,32 @@
   .board.travel .tally { pointer-events: none; }
   .col { flex: 1 0 56px; max-width: 160px; display: flex; flex-direction: column; min-height: 100%; }
   .name {
-    position: relative; font-size: 20px; font-weight: 800; padding: 4px 8px; letter-spacing: .5px; text-align: center;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 0 8px #ffffff40;
+    position: relative; font-family: var(--hand); font-size: 25px; font-weight: 700; line-height: 1.1;
+    padding: 4px 8px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    text-shadow: 0 1px 0 #9a9aa5, 0 0 10px #ffffff55;
   }
+  .name span { display: inline-block; transform: rotate(-3deg); }
   .col + .col .name::before, .add-col::before {
     content: ""; position: absolute; left: 0; top: 2px; bottom: 2px; width: 6px; border-radius: 3px;
     background: var(--lime); box-shadow: 0 0 8px #a8e63a99;
   }
-  .total { text-align: center; color: var(--muted); font-size: 12px; height: 26px; }
-  .total b { font-size: 20px; color: var(--text); font-variant-numeric: tabular-nums; }
+  .total { text-align: center; color: var(--muted); font-size: 12px; height: 28px; }
+  .total b { font-family: var(--hand); font-size: 26px; font-weight: 700; color: var(--text); line-height: 1; }
   .total .crown { color: var(--gold); margin-left: 2px; }
   .tally {
     flex: 1; display: flex; flex-direction: column; align-items: center; min-height: 220px;
     padding: 4px 0 16px; border-radius: 12px; outline-offset: -2px;
-    font-size: clamp(30px, 9vw, 40px); line-height: 1.08; font-weight: 900; color: var(--red);
-    font-family: "Kaiti TC", "BiauKai", "DFKai-SB", "STKaiti", "Noto Serif TC", serif;
-    text-shadow: 0 2px 0 #7a0d08, 0 0 12px #ff3a2f66;
   }
+  /* 手畫的「正」字：每一筆都是一條 SVG 路徑，像紅色麥克筆寫上去 */
+  .tally .g { width: min(50px, 13vw); height: min(50px, 13vw); margin: -2px 0; overflow: visible; filter: drop-shadow(0 0 5px #ff3a2f55); }
+  .g path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  .g .sh { stroke: #6e0b06; }
+  .g .ink { stroke: var(--red); }
+  .g .draw path { stroke-dasharray: 1 1; animation: draw .3s cubic-bezier(.4, .1, .5, 1) var(--d, 0ms) both; }
+  @keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
   .tally:active { background: #ffffff0a; }
-  .tally .neg { font-size: 22px; color: var(--muted); text-shadow: none; font-family: inherit; }
-  .tally .hint { font-size: 12px; line-height: 1.5; color: #55555e; font-weight: 400; text-shadow: none; font-family: system-ui, sans-serif; margin-top: 6px; }
+  .tally .neg { font-family: var(--hand); font-size: 28px; color: #6ab0ff; }
+  .tally .hint { font-family: var(--hand); font-size: 17px; line-height: 1.3; color: #5a5a64; margin-top: 6px; transform: rotate(-4deg); }
   .minus {
     margin: 6px auto 0; padding: 6px 10px; border-radius: 999px; border: 1px solid var(--line);
     color: var(--muted); font-size: 14px;
@@ -210,7 +224,7 @@
   .toast.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
   .toast button { color: var(--amber); font-weight: 700; padding: 4px 8px; }
   .pop {
-    position: fixed; z-index: 15; pointer-events: none; font-weight: 900; font-size: 30px; color: var(--red);
+    position: fixed; z-index: 15; pointer-events: none; font-family: var(--hand); font-weight: 700; font-size: 34px; color: var(--red);
     text-shadow: 0 0 12px #ff3a2faa; animation: pop .7s ease-out forwards;
   }
   .pop.neg { color: #6ab0ff; text-shadow: 0 0 12px #6ab0ffaa; }
@@ -282,6 +296,13 @@
   </div>
 </aside>
 
+<!-- 讓筆畫邊緣有一點麥克筆的毛邊 -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <filter id="rough" x="-10%" y="-10%" width="120%" height="120%">
+    <feTurbulence type="fractalNoise" baseFrequency="0.09" numOctaves="2" seed="7" result="n"/>
+    <feDisplacementMap in="SourceGraphic" in2="n" scale="3.2" xChannelSelector="R" yChannelSelector="G"/>
+  </filter>
+</svg>
 <dialog id="dlg"></dialog>
 <dialog id="lightbox" class="lightbox">
   <div class="lb-img"><img id="lbImg" alt=""></div>
@@ -654,7 +675,7 @@ function addScore(pid, d, el) {
   S.store.patch(boardPath(), { [`events/${id}`]: { p: pid, d, t: Date.now(), by: S.me || "匿名" } });
   S.redo = [];
   if (navigator.vibrate) navigator.vibrate(12);
-  popAt(el, fmtD(d), d < 0);
+  if (d < 0) popAt(el, fmtD(d), true);     // 加分時看筆畫畫上去就好，扣分才跳提示
   toast(`${pname(board(), pid)} ${fmtD(d)}`, "撤銷", () => setUndone(id, true));
 }
 function setUndone(id, on) {
@@ -749,12 +770,65 @@ function playerDialog(pid) {
 /* =====================================================================
  * 畫面
  * ===================================================================== */
-const PARTIAL = ["", "一", "丅", "下", "止"];
-function tallyHtml(n) {
+/* ---------- 手畫「正」字 ----------
+ * 照筆順畫：一、丨、右邊短橫、左邊短豎、底下長橫。1~4 分就是寫到一半的正字（一、丅、下、止）。
+ * 每一筆的歪斜、彎度、粗細都用「玩家 id + 第幾個字」當種子產生，所以每次畫面更新形狀都一樣，
+ * 但每個字、每個人都長得不一樣，看起來像手寫。 */
+const STROKES = [[18, 21, 82, 17], [50, 19, 51, 87], [52, 52, 77, 49], [26, 49, 24, 87], [10, 88, 90, 84]];
+function hashStr(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+function rng(seed) {     // mulberry32
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const f1 = (v) => v.toFixed(1);
+function strokeShape(r, [x1, y1, x2, y2]) {
+  const j = () => (r() - 0.5) * 7;
+  const ax = x1 + j(), ay = y1 + j(), bx = x2 + j(), by = y2 + j();
+  const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy) || 1;
+  const bend = (r() - 0.5) * 10;                      // 線條微微彎曲
+  const cx = (ax + bx) / 2 - (dy / len) * bend, cy = (ay + by) / 2 + (dx / len) * bend;
+  return {
+    d: `M${f1(ax)} ${f1(ay)}Q${f1(cx)} ${f1(cy)} ${f1(bx)} ${f1(by)}`,
+    w: f1(9.5 + r() * 3.5),
+  };
+}
+const drawnAt = new Map();      // "玩家:第幾筆" -> 開始畫的時間（讓新加的那一筆有畫上去的動畫）
+const lastShown = new Map();    // "賽表:玩家" -> 上次畫面上的分數
+function glyphSvg(pid, gi, nStrokes, now) {
+  const r = rng(hashStr(pid + ":" + gi));
+  const rot = (r() - 0.5) * 10, shift = (r() - 0.5) * 8;
+  const shapes = STROKES.map((s) => strokeShape(r, s));   // 一定算滿五筆，字寫完前後形狀才不會變
+  let body = "";
+  for (let s = 0; s < nStrokes; s++) {
+    const { d, w } = shapes[s];
+    const t = drawnAt.get(`${pid}:${gi * 5 + s}`);
+    const anim = t != null && now - t < 450 ? ` class="draw" style="--d:${Math.round(t - now)}ms"` : "";
+    body += `<g${anim}><path class="sh" d="${d}" stroke-width="${w}" pathLength="1" transform="translate(2 3.5)"/>` +
+      `<path class="ink" d="${d}" stroke-width="${w}" pathLength="1"/></g>`;
+  }
+  return `<svg class="g" viewBox="0 0 100 100" style="transform:rotate(${f1(rot)}deg) translateX(${f1(shift)}px)" aria-hidden="true"><g filter="url(#rough)">${body}</g></svg>`;
+}
+function tallyHtml(pid, n) {
+  const now = performance.now();
+  const key = S.boardId + ":" + pid;
+  const prev = lastShown.get(key);
+  if (prev != null && n > prev && n - prev <= 10 && S.travel == null) {
+    const gap = Math.min(140, 700 / (n - prev));        // 一次多筆就一筆接一筆畫，但整體不超過一秒
+    for (let i = prev; i < n; i++) drawnAt.set(`${pid}:${i}`, now + (i - prev) * gap);
+  }
+  lastShown.set(key, n);
   if (n <= 0) return n < 0 ? `<span class="neg">${n}</span>` : `<span class="hint">點一下<br>+1 勝</span>`;
-  const chars = Array(Math.floor(n / 5)).fill("正");
-  if (n % 5) chars.push(PARTIAL[n % 5]);
-  return chars.map((c, i) => `<span style="transform:rotate(${((i * 37) % 7) - 3}deg) translateX(${((i * 53) % 5) - 2}px)">${c}</span>`).join("");
+  let out = "";
+  for (let gi = 0; gi * 5 < n; gi++) out += glyphSvg(pid, gi, Math.min(5, n - gi * 5), now);
+  return out;
 }
 
 function render() {
@@ -806,9 +880,9 @@ function render() {
     boardEl.innerHTML = ps.map((p) => {
       const n = sc[p.id] || 0;
       return `<section class="col">
-        <button class="name" data-act="player" data-pid="${p.id}" title="改名 / 排序 / 隱藏">${esc(p.name)}</button>
+        <button class="name" data-act="player" data-pid="${p.id}" title="改名 / 排序 / 隱藏"><span>${esc(p.name)}</span></button>
         <div class="total"><b>${n}</b>${best > 0 && n === best ? '<span class="crown">★</span>' : ""}</div>
-        <button class="tally" data-act="score" data-pid="${p.id}" aria-label="${esc(p.name)} 加一勝">${tallyHtml(n)}</button>
+        <button class="tally" data-act="score" data-pid="${p.id}" aria-label="${esc(p.name)} 加一勝">${tallyHtml(p.id, n)}</button>
         <button class="minus" data-act="minus" data-pid="${p.id}" aria-label="${esc(p.name)} 扣 1 分">−1</button>
       </section>`;
     }).join("") + `<div class="add-col"><button data-act="add-player" aria-label="新增玩家">＋</button></div>`;
